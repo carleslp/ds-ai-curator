@@ -20,6 +20,11 @@ jobs:
       - run: npm run test:contracts
       - run: npm run test:ledger
       - run: npm run test:auth
+      - run: npm run test:degraded
+      - run: npm run test:llm
+      - run: npm run test:prompt
+      - run: npm run test:carried
+      - run: npm run test:pick
       # Deliberately NOT run in CI:
       #   test:email    - needs network access
       #   test:sanitize - needs network access
