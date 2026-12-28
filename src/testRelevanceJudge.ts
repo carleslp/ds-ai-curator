@@ -84,6 +84,26 @@ assert.ok(validateVerdict(raw(0, { dsQuote: plain }), item(0, { body: typographi
 assert.ok(validateVerdict(raw(0, { dsQuote: typographic }), item(0, { body: plain })).dsQuoteVerified);
 assert.ok(!validateVerdict(raw(0, { dsQuote: plain.replace("ships", "shipped") }), item(0, { body: typographic })).dsQuoteVerified);
 
+// Neither does formatting (PR-100). The first pair is the live Storybook 11.1.0
+// quote, which failed on its bullet and emoji.
+const formatted: [quote: string, page: string][] = [
+  [
+    "Storybook 11.1 contains dozens of fixes and improvements including: - \u{1f7e6} TypeScript 7.1 support for React and Svelte docgen",
+    "Storybook 11.1 contains dozens of fixes and improvements including:. \u{1f7e6} TypeScript 7.1 support for React and Svelte docgen, set up by init. "
+  ],
+  ["Tokens ship as CSS variables for every brand", "* **Tokens** ship as `CSS variables`\n* for [every brand](https://example.com/x)"],
+  ["1. **Audit** the _component_ library \u2705 first", "1. Audit the component library first."]
+];
+for (const [quote, body] of formatted) {
+  assert.ok(validateVerdict(raw(0, { dsQuote: quote }), item(0, { body })).dsQuoteVerified, quote);
+  assert.ok(!validateVerdict(raw(0, { dsQuote: `${quote} everywhere` }), item(0, { body })).dsQuoteVerified, "added wording still fails");
+}
+// Values are wording, not formatting.
+for (const [quote, body] of [["Token drift fell by -5% in one quarter", "Token drift fell by 5% in one quarter"], ["Storybook v2.3 renders tokens", "Storybook v23 renders tokens"]]) {
+  assert.ok(!validateVerdict(raw(0, { dsQuote: quote }), item(0, { body })).dsQuoteVerified, quote);
+}
+assert.equal(validateVerdict(raw(0, { dsQuote: "- \u{1f7e6} **token** \u{1f7e6} \u{1f7e6} \u{1f7e6} \u{1f7e6}" }), item(0)).dsQuoteVerified, false, "formatting does not add length");
+
 // Trivially short quotes prove nothing; quotes cannot straddle two fields.
 assert.equal(validateVerdict(raw(0, { dsQuote: "token" }), item(0)).verdict, "borderline");
 assert.equal(

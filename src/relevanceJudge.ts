@@ -63,17 +63,25 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-// Models routinely retype curly quotes, dashes and non-breaking spaces as ASCII,
-// so both sides are compared in one plain form. Wording must still match exactly.
+// Models routinely retype curly quotes and dashes as ASCII and copy or drop
+// markdown, bullets and emoji, and page extraction adds stops where a list item
+// ended. So both sides are compared as words: punctuation is ignored at the
+// edges of a word, kept inside it ("v2.3", "design-to-code"), and kept where it
+// carries a value ("-5%", "$20"). Wording must still match exactly.
 function comparable(text: string): string {
-  return collapse(
-    text
-      .normalize("NFKC")
-      .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
-      .replace(/[\u2018-\u201b\u2032]/g, "'")
-      .replace(/[\u201c-\u201f\u2033]/g, '"')
-      .replace(/[\u2010-\u2015\u2212]/g, "-")
-  ).toLowerCase();
+  return text
+    .normalize("NFKC")
+    .replace(/[\u00ad\u200b-\u200d\u2060\ufe0e\ufe0f\ufeff]/g, "")
+    .replace(/[\u2018-\u201b\u2032]/g, "'")
+    .replace(/[\u201c-\u201f\u2033]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    // Markdown links read as their label.
+    .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1")
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => word.replace(/^(?:(?![-$€£]+\d)[^\p{L}\p{N}])+/u, "").replace(/[^\p{L}\p{N}%]+$/u, ""))
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
+    .join(" ");
 }
 
 // Page text that addresses the judge is not evidence, even when quoted verbatim.
