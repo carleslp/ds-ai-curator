@@ -14,6 +14,9 @@
 import { readFileSync } from "node:fs";
 import { scoreCandidate, scrapingArtifactReason, type CandidateResource, type UnscoredCandidateResource } from "./collectCandidates.js";
 import { curatedSources } from "./sources.js";
+import { matchesTerm } from "./termMatch.js";
+import { scoredRawText } from "./scoringText.js";
+import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 
 export type BenchmarkLabel = "keep" | "reject" | "borderline";
 
@@ -196,11 +199,11 @@ const technicalSignals = ["api", "github", "storybook", "react", "react native",
 const noveltySignals = ["new", "introducing", "launch", "release", "beta", "mcp", "agent", "ai", "automation", "generation", "design-to-code"];
 
 function scoringText(candidate: UnscoredCandidateResource): string {
-  return ` ${candidate.title} ${candidate.source} ${candidate.snippet} ${candidate.rawText} `.toLowerCase();
+  return ` ${candidate.title} ${candidate.source} ${candidate.snippet} ${scoredRawText(candidate.rawText)} `.toLowerCase();
 }
 
 function matched(text: string, terms: string[]): string[] {
-  return terms.filter((term) => text.includes(term)).map((term) => term.trim());
+  return terms.filter((term) => matchesTerm(text, term)).map((term) => term.trim());
 }
 
 function bandFor(matchCount: number): number {
@@ -243,7 +246,7 @@ export function runBenchmark(scoreFn: ScoreFn = scoreCandidate, fixture: Fixture
     const score = scoreFn(candidate);
     const text = scoringText(candidate);
     const checks: Array<[number | undefined, number]> = [
-      [score.relevanceScore, bandFor(matched(text, directDsSignals).length)],
+      [score.relevanceScore, hasDesignSystemAnchor(text) ? bandFor(Math.max(1, matched(text, directDsSignals).length)) : 2],
       [score.practicalityScore, bandFor(matched(text, actionSignals).length)],
       [score.technicalDepthScore, bandFor(matched(text, technicalSignals).length)],
       [score.noveltyScore, bandFor(matched(text, noveltySignals).length)]
