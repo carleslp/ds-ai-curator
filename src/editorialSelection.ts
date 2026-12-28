@@ -1,6 +1,7 @@
 import type { CandidateResource, SourceCategory } from "./collectCandidates.js";
 import { scoreEditorialCandidate, type EditorialScore } from "./editorialEngine.js";
 import { classifyCandidateTopics, type AiTopic, type DesignSystemTopic, type WorkflowTopic } from "./topicClassifier.js";
+import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import { hasAnyTerm } from "./termMatch.js";
 
 export type TopicGroup = "Storybook" | "Figma" | "AI Research" | "Enterprise Practice" | "Tooling" | "Other";
@@ -356,10 +357,9 @@ function missionMatchFor(
     score.aiScore > 0 ||
     hasAiTextSignal(text);
   const hasDirectDesignSystemImpact =
-    topics.designSystemTopics.length > 0 ||
-    topics.workflowTopics.length > 0 ||
-    score.workflowScore > 0 ||
-    candidate.directDesignSystemEvidence.trim().length > 0;
+    candidate.directDesignSystemEvidence.trim().length > 0 ||
+    (hasDesignSystemAnchor(text) &&
+      (topics.designSystemTopics.length > 0 || topics.workflowTopics.length > 0 || score.workflowScore > 0));
 
   if (!hasDirectDesignSystemImpact) {
     return {

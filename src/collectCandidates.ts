@@ -1,5 +1,6 @@
 import { curatedSources, type CuratedSource } from "./sources.js";
 import { cleanText, decodeHtmlEntities, stripHtmlTags, summarizeReleaseText, truncateText } from "./textUtils.js";
+import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import { countMatchingTerms, hasAllTerms } from "./termMatch.js";
 
 export type SourceCategory = "Official" | "Practical" | "Talk" | "Community" | "Research" | "Social";
@@ -404,7 +405,10 @@ export function scoreCandidate(candidate: UnscoredCandidateResource): CandidateR
     "design-to-code"
   ];
 
-  const relevanceScore = clampScore(2 + Math.min(3, countMatchingTerms(text, directDsSignals)));
+  // accessibility, governance and MCP add relevance only next to an anchor.
+  const relevanceScore = hasDesignSystemAnchor(text)
+    ? clampScore(2 + Math.min(3, Math.max(1, countMatchingTerms(text, directDsSignals))))
+    : 2;
   const technicalDepthScore = clampScore(2 + Math.min(3, countMatchingTerms(text, technicalSignals)));
   const practicalityScore = clampScore(2 + Math.min(3, countMatchingTerms(text, actionSignals)));
   const noveltyScore = clampScore(2 + Math.min(3, countMatchingTerms(text, noveltySignals)));

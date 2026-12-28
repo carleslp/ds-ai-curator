@@ -1,5 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
-import { firstMatchingTerm, hasAnyTerm, matchesTerm } from "./termMatch.js";
+import { designSystemAnchorIn, hasDesignSystemAnchor } from "./designSystemAnchors.js";
+import { firstMatchingTerm, hasAnyTerm } from "./termMatch.js";
 
 export type RejectedCandidate = {
   title: string;
@@ -277,33 +278,6 @@ const matureAiAnchors = [
   "copilot"
 ];
 
-const matureWorkflowAnchors = [
-  "design system",
-  "design systems",
-  "design tokens",
-  "component library",
-  "storybook",
-  "figma library",
-  "figma components",
-  "figma metadata",
-  "ui code generation",
-  "component generation",
-  "production-ready ui",
-  "production ready ui",
-  "component reuse",
-  "design mockups to code",
-  "component api",
-  "component apis",
-  "ui implementation",
-  "code connect",
-  "design qa",
-  "governance",
-  "documentation",
-  "accessibility",
-  "react",
-  "react native"
-];
-
 const beginnerSignals = [
   "101",
   "basics",
@@ -389,17 +363,8 @@ export function aiEvidenceForText(text: string): string {
 }
 
 export function designSystemEvidenceForText(text: string): string {
-  const normalized = ` ${text.toLowerCase()} `;
-  const match = firstMatchingTerm(normalized, matureWorkflowAnchors);
-  if (match) return `Matched Design System workflow anchor: ${match.trim()}`;
-
-  const hasDesignToCode = matchesTerm(normalized, "design-to-code");
-  const designToCodeCompanion = firstMatchingTerm(normalized, designToCodeWorkflowCompanions);
-  if (hasDesignToCode && designToCodeCompanion) {
-    return `Matched mature implementation workflow: design-to-code + ${designToCodeCompanion.trim()}`;
-  }
-
-  return "";
+  const anchor = designSystemAnchorIn(text);
+  return anchor ? `Matched Design System workflow anchor: ${anchor}` : "";
 }
 
 export function maturityLevelForText(text: string): "advanced" | "intermediate" | "basic" {
@@ -491,7 +456,7 @@ function isGenericMcpCandidate(candidate: CandidateResource): boolean {
   const content = candidateContent(candidate);
   const hasMcpOrAgent = hasAnyTerm(content, genericMcpOrAgentSignals);
   const hasUiWorkflow =
-    hasAnyTerm(content, matureWorkflowAnchors) ||
+    hasDesignSystemAnchor(content) ||
     hasAnyTerm(content, designToCodeWorkflowCompanions) ||
     content.includes("ui implementation");
 

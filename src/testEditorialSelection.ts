@@ -937,17 +937,12 @@ assert.ok(rejectedAiOnly, "Expected AI-only item to be rejected.");
 assert.equal(rejectedAiOnly.editorialMissionMatch, false);
 assert.match(rejectedAiOnly.missionReason, /direct impact on mature Design System work/i);
 
-// "React" alone trips the topic classifier's loose Design System detection,
-// so mission match now passes here too (role-conditional gate no longer
-// requires AI). The item still stays rejected downstream because neither
-// designSystemScore nor workflowScore clears the real Design System bar.
+// PR-92G: "React" alone no longer counts as Design System impact, so this item
+// now fails mission match itself rather than a later score check.
 const rejectedFrontendOnly = result.rejectedDecisions.find((decision) => decision.title.includes("Frontend performance"));
 assert.ok(rejectedFrontendOnly, "Expected frontend-only item to be rejected.");
-assert.equal(rejectedFrontendOnly.editorialMissionMatch, true);
-assert.equal(
-  rejectedFrontendOnly.rejectionReason,
-  "Skipped because no Design System or UI workflow connection was strong enough."
-);
+assert.equal(rejectedFrontendOnly.editorialMissionMatch, false);
+assert.deepEqual(rejectedFrontendOnly.designSystemTopics, []);
 
 assert.ok(
   result.selectedDecisions.some((decision) => decision.title.includes("Figma2Code") && decision.editorialMissionMatch),

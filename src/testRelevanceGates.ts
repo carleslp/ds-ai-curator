@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { finalizeCandidates, type CandidateResource } from "./collectCandidates.js";
 import { scoreEditorialCandidate } from "./editorialEngine.js";
 import { evaluateEditorialQualification } from "./editorialQualification.js";
+import { selectEditorialCandidates } from "./editorialSelection.js";
 import { selectEditorialThesis } from "./editorialThesis.js";
-import { aiEvidenceForText } from "./filterCandidates.js";
+import { aiEvidenceForText, designSystemEvidenceForText } from "./filterCandidates.js";
 import { classifyCandidateTopics } from "./topicClassifier.js";
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -93,5 +94,44 @@ const docsEssay = collected({
   snippet: "How our design systems group rewrote its guidance in Figma and Storybook."
 });
 assert.equal(evaluateEditorialQualification(docsEssay).qualificationDecision, "qualified");
+
+// PR-92G: weak words are not Design System proof on their own.
+const llmTokens = collected({
+  title: "Cutting the cost of a million-token context window",
+  snippet: "How we reduced input tokens per request, with docs, a schema for the API and better developer experience for React and frontend teams."
+});
+assert.deepEqual(classifyCandidateTopics(llmTokens).designSystemTopics, [], "LLM context tokens are not Design Tokens.");
+assert.equal(evaluateEditorialQualification(llmTokens).qualificationDecision, "rejected");
+assert.equal(selectEditorialCandidates([llmTokens]).decisions[0].editorialMissionMatch, false);
+assert.equal(llmTokens.relevanceScore, 2);
+
+for (const text of [
+  "Accessibility and governance for new API code",
+  "AI governance framework for agents",
+  "React documentation for tokens and auth tokens",
+  "Session tokens and API tokens: a governance guide",
+  "LLM token usage with typography in dark mode"
+]) {
+  assert.equal(designSystemEvidenceForText(text), "", `"${text}" has no Design System anchor.`);
+}
+for (const text of [
+  "Design token governance across brands",
+  "Design token usage in 40 apps",
+  "Tokens compiled to CSS variables for React Native",
+  "Migrating to DTCG with Style Dictionary",
+  "Accessibility checks in Storybook",
+  "Code Connect in practice",
+  "From design to code"
+]) {
+  assert.notEqual(designSystemEvidenceForText(text), "", `"${text}" is Design System material.`);
+}
+
+// LLM tokens mentioned inside Figma news do not make it a Design Tokens item;
+// weak words do count once an anchor is present.
+const figmaTokenUsage = collected({ title: "Figma MCP cuts token usage by 40%", snippet: "Fewer context tokens per screen, with updated docs." });
+assert.deepEqual(classifyCandidateTopics(figmaTokenUsage).designSystemTopics, ["Figma", "Documentation"]);
+const tokenGovernance = collected({ title: "Design token governance with agents", snippet: "A design system workflow for naming tokens, with accessibility checks." });
+assert.ok(classifyCandidateTopics(tokenGovernance).designSystemTopics.includes("Design Tokens"));
+assert.equal(evaluateEditorialQualification(tokenGovernance).qualificationDecision, "qualified");
 
 console.log("Relevance gates test passed.");

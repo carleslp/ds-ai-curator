@@ -1,5 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
+import { hasDesignSystemAnchor, withoutNonDesignTokens } from "./designSystemAnchors.js";
 import { countMatchingTerms, hasAnyTerm } from "./termMatch.js";
 
 export type EditorialQualificationDecision = "qualified" | "rejected";
@@ -200,10 +201,14 @@ function isDocumentationIndex(candidate: CandidateResource, text: string): boole
 function domainAffinityFor(candidate: CandidateResource, text: string): number {
   if (hasAnyTerm(text, unrelatedDomains)) return 0;
 
-  const dsMatches = countMatchingTerms(text, designSystemTerms);
-  if (dsMatches >= 4) return 10;
-  if (dsMatches >= 2) return 9;
-  if (hasAnyTerm(text, ["frontend architecture", "developer experience", "ai tooling for ui", "ui engineering"])) return 8;
+  // Weak terms (tokens, react, accessibility, dx...) count only next to a term
+  // that proves Design System relevance by itself.
+  if (hasDesignSystemAnchor(text)) {
+    const dsMatches = countMatchingTerms(withoutNonDesignTokens(text), designSystemTerms);
+    if (dsMatches >= 4) return 10;
+    if (dsMatches >= 2) return 9;
+    if (hasAnyTerm(text, ["frontend architecture", "developer experience", "ai tooling for ui", "ui engineering"])) return 8;
+  }
   if (hasAnyTerm(text, ["software engineering", "developer tools", "code generation"])) return 5;
   if (hasAnyTerm(text, genericAiTerms)) return 2;
   if (candidate.directDesignSystemEvidence.trim().length > 0) return 8;

@@ -1,5 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
+import { hasDesignSystemAnchor, withoutNonDesignTokens } from "./designSystemAnchors.js";
 import { hasAnyTerm } from "./termMatch.js";
 
 export type AiTopic =
@@ -124,7 +125,11 @@ export function classifyCandidateTopics(candidate: CandidateResource): TopicClas
     url: candidate.url,
     source: candidate.source,
     aiTopics: classifyTopicGroup(text, aiTopicRules),
-    designSystemTopics: classifyTopicGroup(text, designSystemTopicRules),
+    // Rules list weak words too (tokens, docs, schema, react), so no topic is
+    // assigned without a term that proves Design System relevance by itself.
+    designSystemTopics: hasDesignSystemAnchor(text)
+      ? classifyTopicGroup(withoutNonDesignTokens(text), designSystemTopicRules)
+      : [],
     workflowTopics: classifyTopicGroup(text, workflowTopicRules)
   };
 }
