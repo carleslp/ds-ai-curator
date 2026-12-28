@@ -1347,6 +1347,83 @@ export async function callGroqJson(
   return text;
 }
 
+// PR-144: Groq's free tier caps a minute at a few thousand tokens, so the
+// ranking prompt is shrunk until it fits (Gemini and OpenAI are never touched).
+// The order is fixed and deterministic, and each step stops as soon as the
+// estimate fits:
+//   1. drop the verified-excerpt text, lowest-ranked resource first;
+//   2. cut snippet / cleanSummary / rawText to 240 characters, lowest-ranked first;
+//   3. pass fewer candidates, from the bottom of the list. The first candidate
+//      (the lead) is never removed and the order is never changed.
+// The list arrives in selection order, so the bottom is the lowest-ranked.
+const groqTrimmedFieldChars = 240;
+const groqRankingMinReserve = 2000;
+
+export function groqRankingReserve(): number {
+  return Math.max(groqCompletionReserve(), groqRankingMinReserve);
+}
+
+function groqSystemMessage(): string {
+  return `Reply with one JSON object that matches this JSON Schema exactly, and nothing else:\n${JSON.stringify(jsonSchema())}`;
+}
+
+function shortenText(text: string): string {
+  if (text.length <= groqTrimmedFieldChars) return text;
+  const cut = text.slice(0, groqTrimmedFieldChars);
+  const space = cut.lastIndexOf(" ");
+  return (space > groqTrimmedFieldChars / 2 ? cut.slice(0, space) : cut).trimEnd();
+}
+
+export function fitGroqRankingPrompt(
+  candidates: readonly CandidateResource[],
+  articleRead: ReadonlySet<string> | undefined,
+  budgetTokens: number,
+  systemChars: number
+): { candidates: CandidateResource[]; notes: string[]; estimate: number } {
+  const size = (list: readonly CandidateResource[]) => estimateTokens(systemChars + buildPrompt([...list], articleRead).length);
+  const original = size(candidates);
+  let list: CandidateResource[] = [...candidates];
+  const steps: string[] = [];
+  const done = () => size(list) <= budgetTokens;
+  if (!done()) {
+    let dropped = 0;
+    for (let index = list.length - 1; index >= 0 && !done(); index -= 1) {
+      const { sourceExcerpts, ...rest } = list[index] as CandidateResource & { sourceExcerpts?: string[] };
+      if (sourceExcerpts === undefined) continue;
+      list[index] = rest;
+      dropped += 1;
+    }
+    if (dropped > 0) steps.push(`dropped the excerpts of ${dropped} lowest-ranked resources`);
+  }
+  if (!done()) {
+    let shortened = 0;
+    for (let index = list.length - 1; index >= 0 && !done(); index -= 1) {
+      const { snippet, cleanSummary, rawText } = list[index];
+      const next = { snippet: shortenText(snippet), cleanSummary: shortenText(cleanSummary), rawText: shortenText(rawText) };
+      if (next.snippet === snippet && next.cleanSummary === cleanSummary && next.rawText === rawText) continue;
+      list[index] = { ...list[index], ...next };
+      shortened += 1;
+    }
+    if (shortened > 0) steps.push(`shortened the summaries of ${shortened} lowest-ranked resources to ${groqTrimmedFieldChars} characters`);
+  }
+  if (!done() && list.length > 1) {
+    const total = list.length;
+    while (list.length > 1 && !done()) list = list.slice(0, -1);
+    steps.push(`passed ${list.length} of ${total} candidates (the lowest-ranked were left out)`);
+  }
+  const estimate = size(list);
+  if (estimate > budgetTokens) {
+    throw new Error(
+      `Groq ranking prompt too large for Groq free tier (${estimate} est tokens): the budget is ${budgetTokens} (GROQ_TPM ${groqTpm()} minus ${groqRankingReserve()} reserved for the answer)${steps.length > 0 ? `, and that is after trimming (${steps.join("; ")})` : ""}; not sent.`
+    );
+  }
+  const notes =
+    steps.length > 0
+      ? [`trimmed the Groq prompt to fit GROQ_TPM ${groqTpm()} (est ${original} -> ${estimate} tokens, budget ${budgetTokens}): ${steps.join("; ")}`]
+      : [];
+  return { candidates: list, notes, estimate };
+}
+
 export async function rankAndSummarizeWithGroq(
   candidates: CandidateResource[],
   articleRead?: ReadonlySet<string>,
@@ -1358,16 +1435,21 @@ export async function rankAndSummarizeWithGroq(
     throw new Error("Missing GROQ_API_KEY environment variable.");
   }
   // json_object mode has no schema parameter, so the schema goes in a system
-  // message. The user message is the same prompt every other provider gets.
+  // message. The user message is the same prompt every other provider gets,
+  // shrunk only when Groq's per-minute budget needs it. The answer is still
+  // checked against the full candidate list.
+  const system = groqSystemMessage();
+  const fitted = fitGroqRankingPrompt(candidates, articleRead, Math.max(groqTpm() - groqRankingReserve(), 0), system.length);
+  for (const note of fitted.notes) {
+    console.warn(`Groq ranking: ${note}`);
+    onNote?.(note);
+  }
   const text = await callGroqJson(
     [
-      {
-        role: "system",
-        content: `Reply with one JSON object that matches this JSON Schema exactly, and nothing else:\n${JSON.stringify(jsonSchema())}`
-      },
-      { role: "user", content: buildPrompt(candidates, articleRead) }
+      { role: "system", content: system },
+      { role: "user", content: buildPrompt(fitted.candidates, articleRead) }
     ],
-    { apiKey, onFormatRefused, onNote }
+    { apiKey, onFormatRefused, onNote, completionReserve: groqRankingReserve() }
   );
   let parsed: unknown;
   try {
