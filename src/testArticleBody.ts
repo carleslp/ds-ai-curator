@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { capText, decodeEntities, extractArticleText, MAX_BODY_CHARS } from "./articleBody.js";
+import {
+  capText,
+  decodeEntities,
+  extractArticleText,
+  fetchArticleBody,
+  fetchBodiesForShortlist,
+  MAX_BODY_CHARS,
+  MAX_READ_BYTES,
+  USER_AGENT
+} from "./articleBody.js";
 
 // Offline fixtures only: every page below is a synthetic string.
 const BANK = [
@@ -240,4 +249,173 @@ function leaks(text: string, ...needles: string[]): void {
   assert.ok(r.text.includes("note 2"));
 }
 
-console.log("Article body extractor test passed.");
+
+// ---------------------------------------------------------------------------
+// Fetcher (PR-84): all network is a stub.
+// ---------------------------------------------------------------------------
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const htmlHeaders = { "content-type": "text/html; charset=utf-8" };
+const article = (n: number) => page(`<article><h1>T</h1>${paras(4, "p", n)}</article>`);
+type Stub = (url: string, init?: RequestInit) => Promise<Response>;
+const asFetch = (fn: Stub) => fn as unknown as typeof fetch;
+
+async function main(): Promise<void> {
+  // Happy path: UA header, GET, manual redirect mode.
+  {
+    let seen: { url: string; init?: RequestInit } | undefined;
+    const r = await fetchArticleBody("https://a.example/x", {
+      fetchImpl: asFetch(async (url, init) => ((seen = { url, init }), new Response(article(1), { headers: htmlHeaders })))
+    });
+    assert.ok(r.ok && r.method === "article" && r.finalUrl === "https://a.example/x" && r.status === 200);
+    assert.equal((seen?.init?.headers as Record<string, string>)["User-Agent"], USER_AGENT);
+    assert.equal(USER_AGENT, "DS-AI-Curator/1.0");
+    assert.equal(seen?.init?.method, "GET");
+  }
+
+  // Redirect chain is followed, relative Location resolved, finalUrl reported.
+  {
+    const calls: string[] = [];
+    const r = await fetchArticleBody("http://a.example/old", {
+      fetchImpl: asFetch(async (url) => {
+        calls.push(url);
+        if (url.endsWith("/old")) return new Response(null, { status: 301, headers: { location: "https://a.example/mid" } });
+        if (url.endsWith("/mid")) return new Response(null, { status: 302, headers: { location: "/new" } });
+        return new Response(article(2), { headers: htmlHeaders });
+      })
+    });
+    assert.ok(r.ok && r.finalUrl === "https://a.example/new" && r.url === "http://a.example/old");
+    assert.equal(calls.length, 3);
+    const loop = await fetchArticleBody("https://a.example/loop", {
+      fetchImpl: asFetch(async () => new Response(null, { status: 302, headers: { location: "/loop" } }))
+    });
+    assert.deepEqual(loop, { ok: false, url: "https://a.example/loop", reason: "too-many-redirects" });
+    const toLocal = await fetchArticleBody("https://a.example/r", {
+      fetchImpl: asFetch(async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } }))
+    });
+    assert.ok(!toLocal.ok && toLocal.reason === "blocked-host");
+  }
+
+  // PDF is skipped without reading; other content types and HTTP errors are failures.
+  {
+    const pdf = await fetchArticleBody("https://a.example/p.pdf", {
+      fetchImpl: asFetch(async () => new Response("%PDF-1.7 ...", { headers: { "content-type": "application/pdf" } }))
+    });
+    assert.ok(pdf.ok && pdf.method === "pdf-skipped" && pdf.text === "");
+    const json = await fetchArticleBody("https://a.example/j", {
+      fetchImpl: asFetch(async () => new Response("{}", { headers: { "content-type": "application/json" } }))
+    });
+    assert.ok(!json.ok && json.reason === "content-type:application/json");
+    const nf = await fetchArticleBody("https://a.example/404", { fetchImpl: asFetch(async () => new Response("no", { status: 404, headers: htmlHeaders })) });
+    assert.ok(!nf.ok && nf.reason === "http-404" && nf.status === 404);
+    const xhtml = await fetchArticleBody("https://a.example/x", {
+      fetchImpl: asFetch(async () => new Response(article(3), { headers: { "content-type": "application/xhtml+xml" } }))
+    });
+    assert.ok(xhtml.ok && xhtml.method === "article");
+  }
+
+  // Blocked pages come back ok with method 'blocked' and empty text.
+  {
+    const r = await fetchArticleBody("https://a.example/cf", {
+      fetchImpl: asFetch(async () => new Response(page("<h1>Checking your browser</h1>", "<title>Just a moment...</title>"), { headers: htmlHeaders }))
+    });
+    assert.ok(r.ok && r.method === "blocked" && r.text === "");
+  }
+
+  // Oversized page: only MAX_READ_BYTES are pulled, extraction still works on the head of the page.
+  {
+    let pulled = 0;
+    const encoder = new TextEncoder();
+    const head = encoder.encode(`<html><head><title>Big</title></head><body><article>${paras(5)}</article><div>`);
+    const filler = encoder.encode("<p>filler filler filler</p>".repeat(4000));
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = pulled === 0 ? head : filler;
+        pulled += chunk.length;
+        controller.enqueue(chunk);
+        if (pulled > 5_000_000) controller.close();
+      }
+    });
+    const r = await fetchArticleBody("https://a.example/big", { fetchImpl: asFetch(async () => new Response(stream, { headers: htmlHeaders })) });
+    assert.ok(r.ok && r.bodyCapped && r.method === "article");
+    assert.ok(pulled < MAX_READ_BYTES + 400_000, `Stopped reading near the cap (pulled ${pulled}).`);
+  }
+
+  // Charset: latin1 declared in the header decodes correctly.
+  {
+    const bytes = Buffer.from(page(`<article>${paras(4)}<p>Caf\xe9 culture in design teams is a thing worth writing about at length.</p></article>`, ""), "latin1");
+    const r = await fetchArticleBody("https://a.example/l1", {
+      fetchImpl: asFetch(async () => new Response(bytes, { headers: { "content-type": "text/html; charset=iso-8859-1" } }))
+    });
+    assert.ok(r.ok && r.text.includes("Café culture"));
+  }
+
+  // Never throws: sync throw, rejection, hang, bad URL, bad scheme.
+  {
+    const thrown = await fetchArticleBody("https://a.example/t", { fetchImpl: asFetch(() => { throw new Error("boom"); }) });
+    assert.ok(!thrown.ok && thrown.reason === "network:boom");
+    const rejected = await fetchArticleBody("https://a.example/t", { fetchImpl: asFetch(async () => Promise.reject(new TypeError("fetch failed"))) });
+    assert.ok(!rejected.ok && rejected.reason.startsWith("network:"));
+    const started = Date.now();
+    const hung = await fetchArticleBody("https://a.example/hang", { timeoutMs: 60, fetchImpl: asFetch(() => new Promise<Response>(() => undefined)) });
+    assert.ok(!hung.ok && hung.reason === "timeout" && Date.now() - started < 500);
+    const bad = await fetchArticleBody("not a url", { fetchImpl: asFetch(async () => new Response("x")) });
+    assert.ok(!bad.ok && bad.reason === "invalid-url");
+    const ftp = await fetchArticleBody("ftp://a.example/x", { fetchImpl: asFetch(async () => new Response("x")) });
+    assert.ok(!ftp.ok && ftp.reason === "unsupported-protocol");
+  }
+
+  // Shortlist: order, dedupe, concurrency and per-host caps.
+  {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const perHost = new Map<string, number>();
+    let maxPerHost = 0;
+    const stub = asFetch(async (url) => {
+      const host = new URL(url).hostname;
+      inFlight++;
+      perHost.set(host, (perHost.get(host) ?? 0) + 1);
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      maxPerHost = Math.max(maxPerHost, perHost.get(host) as number);
+      await sleep(25 + (url.length % 3) * 10);
+      inFlight--;
+      perHost.set(host, (perHost.get(host) as number) - 1);
+      return new Response(article(url.length), { headers: htmlHeaders });
+    });
+    const urls = [
+      ...Array.from({ length: 6 }, (_, i) => `https://same.example/${i}`),
+      ...Array.from({ length: 6 }, (_, i) => `https://h${i}.example/p`),
+      "https://same.example/0"
+    ];
+    const out = await fetchBodiesForShortlist(urls, { fetchImpl: stub });
+    assert.equal(out.size, 12, "Duplicate URL collapses.");
+    assert.deepEqual([...out.keys()], [...new Set(urls)], "Map keeps input order.");
+    assert.ok([...out.values()].every((r) => r.ok));
+    assert.ok(maxInFlight <= 4 && maxInFlight >= 3, `global cap respected (${maxInFlight})`);
+    assert.ok(maxPerHost <= 2, `per-host cap respected (${maxPerHost})`);
+  }
+
+  // Budget: slow stub, 2 workers. First wave fits; later items report 'budget'.
+  {
+    const slow = asFetch(async (url, init) => {
+      await sleep(150);
+      if (init?.signal?.aborted) throw new Error("aborted");
+      return new Response(article(url.length), { headers: htmlHeaders });
+    });
+    const urls = Array.from({ length: 6 }, (_, i) => `https://s${i}.example/a`);
+    const started = Date.now();
+    const out = await fetchBodiesForShortlist(urls, { concurrency: 2, totalBudgetMs: 200, fetchImpl: slow });
+    const elapsed = Date.now() - started;
+    const list = [...out.values()];
+    assert.deepEqual([...out.keys()], urls);
+    assert.ok(list[0].ok && list[1].ok, "First wave finishes inside the budget.");
+    for (const r of list.slice(2)) assert.ok(!r.ok && r.reason === "budget", `later items report budget: ${JSON.stringify(r)}`);
+    assert.ok(elapsed < 450, `Budget bounds total time (${elapsed}ms).`);
+    const none = await fetchBodiesForShortlist(urls, { totalBudgetMs: 1, concurrency: 1, fetchImpl: asFetch(async () => (await sleep(30), new Response(article(1), { headers: htmlHeaders }))) });
+    assert.ok([...none.values()].slice(1).every((r) => !r.ok && r.reason === "budget"));
+    assert.equal((await fetchBodiesForShortlist([])).size, 0);
+  }
+
+  console.log("Article body extractor and fetcher test passed.");
+}
+
+await main();

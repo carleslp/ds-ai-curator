@@ -747,3 +747,221 @@ export function extractArticleText(html: string, url: string): ExtractedArticle 
     return { text: "", method: "none", truncated: false };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Fetching (PR-84)
+// ---------------------------------------------------------------------------
+
+export const USER_AGENT = "DS-AI-Curator/1.0";
+export const MAX_READ_BYTES = 1_500_000;
+const MAX_REDIRECTS = 5;
+
+export type FetchBodyResult =
+  | ({ ok: true; url: string; finalUrl: string; status: number; bodyCapped: boolean } & ExtractedArticle)
+  | { ok: false; url: string; reason: string; status?: number };
+
+export interface FetchBodyOptions {
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  /** Reason reported when the timeout fires. The shortlist runner sets 'budget' when its budget capped the timeout. */
+  timeoutReason?: string;
+}
+
+const PRIVATE_HOST = /^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?$)/i;
+
+function failure(url: string, reason: string, status?: number): FetchBodyResult {
+  return status === undefined ? { ok: false, url, reason } : { ok: false, url, reason, status };
+}
+
+async function readCapped(res: Response, max: number): Promise<{ bytes: Uint8Array; capped: boolean }> {
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.length > max ? { bytes: buf.subarray(0, max), capped: true } : { bytes: buf, capped: false };
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let capped = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    if (size + value.length >= max) {
+      chunks.push(value.subarray(0, max - size));
+      size = max;
+      capped = true;
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+    chunks.push(value);
+    size += value.length;
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.length;
+  }
+  return { bytes, capped };
+}
+
+function decodeBody(bytes: Uint8Array, contentType: string): string {
+  let label = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType)?.[1];
+  if (!label) {
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 2048));
+    label = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1];
+  }
+  try {
+    return new TextDecoder(label ?? "utf-8").decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+}
+
+async function fetchOnce(url: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<FetchBodyResult> {
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    let parsed: URL;
+    try {
+      parsed = new URL(current);
+    } catch {
+      return failure(url, "invalid-url");
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return failure(url, "unsupported-protocol");
+    if (PRIVATE_HOST.test(parsed.hostname)) return failure(url, "blocked-host");
+
+    const res = await fetchImpl(current, {
+      method: "GET",
+      redirect: "manual",
+      signal,
+      headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1" }
+    });
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      await res.body?.cancel().catch(() => undefined);
+      try {
+        current = new URL(res.headers.get("location") as string, current).toString();
+      } catch {
+        return failure(url, "invalid-redirect", res.status);
+      }
+      continue;
+    }
+    if (res.status < 200 || res.status >= 300) {
+      await res.body?.cancel().catch(() => undefined);
+      return failure(url, `http-${res.status}`, res.status);
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    const mime = contentType.split(";")[0].trim().toLowerCase();
+    if (mime === "application/pdf") {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: true, url, finalUrl: current, status: res.status, bodyCapped: false, text: "", method: "pdf-skipped", truncated: false };
+    }
+    if (mime && mime !== "text/html" && mime !== "application/xhtml+xml") {
+      await res.body?.cancel().catch(() => undefined);
+      return failure(url, `content-type:${mime}`, res.status);
+    }
+
+    const { bytes, capped } = await readCapped(res, MAX_READ_BYTES);
+    const extracted = extractArticleText(decodeBody(bytes, contentType), current);
+    return { ok: true, url, finalUrl: current, status: res.status, bodyCapped: capped, ...extracted };
+  }
+  return failure(url, "too-many-redirects");
+}
+
+/** One GET with a deadline over headers and body. Never throws. */
+export async function fetchArticleBody(url: string, options: FetchBodyOptions = {}): Promise<FetchBodyResult> {
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<FetchBodyResult>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(failure(url, options.timeoutReason ?? "timeout"));
+    }, Math.max(1, timeoutMs));
+  });
+  const work = fetchOnce(url, fetchImpl, controller.signal).catch((error: unknown) =>
+    failure(url, `network:${error instanceof Error ? error.message : String(error)}`.slice(0, 160))
+  );
+  try {
+    return await Promise.race([work, deadline]);
+  } catch (error) {
+    return failure(url, `network:${error instanceof Error ? error.message : String(error)}`.slice(0, 160));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export interface ShortlistFetchOptions {
+  concurrency?: number;
+  perHostConcurrency?: number;
+  totalBudgetMs?: number;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Fetch many URLs under a global concurrency cap, a per-host cap and one total
+ * time budget. Items not finished in time report reason 'budget'. The returned
+ * Map is in input order (duplicates collapse to their first position).
+ */
+export async function fetchBodiesForShortlist(
+  urls: string[],
+  options: ShortlistFetchOptions = {}
+): Promise<Map<string, FetchBodyResult>> {
+  const concurrency = Math.max(1, options.concurrency ?? 4);
+  const perHost = Math.max(1, options.perHostConcurrency ?? 2);
+  const budget = options.totalBudgetMs ?? 12000;
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const unique = [...new Set(urls)];
+  const hosts = unique.map((u) => {
+    try {
+      return new URL(u).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  });
+  const results: FetchBodyResult[] = new Array(unique.length);
+  const deadline = Date.now() + budget;
+  const pending = unique.map((_, i) => i);
+  const hostActive = new Map<string, number>();
+  let active = 0;
+
+  await new Promise<void>((resolve) => {
+    const pump = (): void => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        for (const i of pending.splice(0)) results[i] = failure(unique[i], "budget");
+      }
+      for (let p = 0; p < pending.length && active < concurrency; ) {
+        const i = pending[p];
+        const host = hosts[i];
+        if ((hostActive.get(host) ?? 0) >= perHost) {
+          p++;
+          continue;
+        }
+        pending.splice(p, 1);
+        active++;
+        hostActive.set(host, (hostActive.get(host) ?? 0) + 1);
+        const capped = remaining < timeoutMs;
+        fetchArticleBody(unique[i], {
+          timeoutMs: Math.min(timeoutMs, remaining),
+          timeoutReason: capped ? "budget" : "timeout",
+          fetchImpl: options.fetchImpl
+        })
+          .then((r) => {
+            results[i] = r;
+          })
+          .finally(() => {
+            active--;
+            hostActive.set(host, (hostActive.get(host) ?? 1) - 1);
+            pump();
+          });
+      }
+      if (pending.length === 0 && active === 0) resolve();
+    };
+    pump();
+  });
+
+  return new Map(unique.map((u, i) => [u, results[i]]));
+}
