@@ -27,6 +27,7 @@
     "test:wiring": "npm run build && node dist/src/testJudgeWiring.js",
     "test:depth": "npm run build && node dist/src/testIssueDepth.js",
     "test:groq": "npm run build && node dist/src/testGroq.js",
+    "test:groqbudget": "npm run build && node dist/src/testGroqLimiter.js && node dist/src/testGroqPrompt.js",
     "test:live": "npm run build && node dist/src/testLiveRejections.js",
     "start": "node dist/src/server.js",
     "start:server": "node dist/src/server.js"

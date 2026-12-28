@@ -8,7 +8,25 @@ import { bannedTerms, futureLookingWords, maxSignalSentences, singleArticleTrend
 import { hasEvidenceFormat } from "./editorialSelection.js";
 import type { Digest, WithheldField } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
-import { forceGeminiFail, forcedGeminiFailureMessage, groqApiKey, groqEndpoint, groqModel } from "./groqConfig.js";
+import {
+  forceGeminiFail,
+  forcedGeminiFailureMessage,
+  groqApiKey,
+  groqCompletionReserve,
+  groqEndpoint,
+  groqMaxWaitMs,
+  groqModel,
+  groqTpm
+} from "./groqConfig.js";
+import {
+  estimateTokens,
+  formatSeconds,
+  GroqLimiterError,
+  recordGroqUsage,
+  retryAfterMs,
+  runThroughGroqLimiter,
+  sleep
+} from "./groqLimiter.js";
 import { cleanText } from "./textUtils.js";
 
 export type ProviderName = "openAI" | "gemini" | "groq";
@@ -1141,7 +1159,14 @@ export async function fetchWithSingleRetry(
   url: string,
   init: RequestInit,
   // allowRetry is asked once, before the retry; false keeps the first outcome.
-  options: { signal?: AbortSignal; allowRetry?: () => boolean } = {}
+  // `beforeRetry` replaces the jitter before the one retry (PR-143: Groq waits
+  // as long as it asks to). `first` is the retryable response, or undefined
+  // after a network error. It may throw to give up instead of retrying.
+  options: {
+    signal?: AbortSignal;
+    allowRetry?: () => boolean;
+    beforeRetry?: (first: Response | undefined) => Promise<void>;
+  } = {}
 ): Promise<{ response: Response; retried: boolean }> {
   const mayRetry = () => options.allowRetry?.() ?? true;
   const attempt = async () => {
@@ -1150,6 +1175,7 @@ export async function fetchWithSingleRetry(
     return fetch(url, { ...init, signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout });
   };
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 501)));
+  const pause = (first: Response | undefined) => (options.beforeRetry ? options.beforeRetry(first) : jitter());
 
   let first: Response;
   try {
@@ -1157,12 +1183,12 @@ export async function fetchWithSingleRetry(
   } catch (error) {
     // Network error or timeout: retry once.
     if (!mayRetry()) throw error;
-    await jitter();
+    await pause(undefined);
     return { response: await attempt(), retried: true };
   }
   if (isRetryableStatus(first.status) && mayRetry()) {
     await first.text().catch(() => undefined);
-    await jitter();
+    await pause(first);
     return { response: await attempt(), retried: true };
   }
   return { response: first, retried: false };
@@ -1239,31 +1265,70 @@ export function redactGroqSecrets(text: string, apiKey?: string): string {
 // `onFormatRefused` receives the first request's error.
 export async function callGroqJson(
   messages: { role: "system" | "user"; content: string }[],
-  options: { apiKey: string; signal?: AbortSignal; temperature?: number; onFormatRefused?: (error: string) => void }
+  options: {
+    apiKey: string;
+    signal?: AbortSignal;
+    temperature?: number;
+    onFormatRefused?: (error: string) => void;
+    // PR-143: told about every wait the limiter or a 429 imposed.
+    onNote?: (note: string) => void;
+    // Tokens assumed for the answer when pacing; default GROQ_COMPLETION_RESERVE.
+    completionReserve?: number;
+  }
 ): Promise<string> {
   const { apiKey } = options;
+  const estimated =
+    estimateTokens(messages.reduce((chars, { content }) => chars + content.length, 0)) +
+    (options.completionReserve ?? groqCompletionReserve());
+  // What was waited, kept in the error text of a failure and passed to onNote.
+  const notes: string[] = [];
+  const note = (text: string) => {
+    notes.push(text);
+    options.onNote?.(text);
+  };
+  const noted = (message: string) => (notes.length > 0 ? `${message} [${notes.join("; ")}]` : message);
+  const beforeRetry = async (first: Response | undefined) => {
+    const asked = first?.status === 429 ? retryAfterMs(first.headers) : undefined;
+    if (asked === undefined) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 501)));
+      return;
+    }
+    const cap = groqMaxWaitMs();
+    if (asked > cap) {
+      throw new GroqLimiterError(
+        `Groq asked to wait (Retry-After ${formatSeconds(asked)}), more than GROQ_MAX_WAIT_MS ${cap}ms; not retried.`
+      );
+    }
+    await sleep(asked, options.signal);
+    note(`waited ${formatSeconds(asked)} for Groq's Retry-After before the retry`);
+    recordGroqUsage(estimated);
+  };
   const request = (jsonMode: boolean) =>
-    fetchWithSingleRetry(
-      groqEndpoint,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model: groqModel(),
-          messages,
-          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
-          ...(options.temperature !== undefined ? { temperature: options.temperature } : {})
-        })
-      },
-      { signal: options.signal }
-    ).catch((error: unknown) => {
+    runThroughGroqLimiter(estimated, options.signal, (waitedMs) => {
+      if (waitedMs > 0) note(`waited ${formatSeconds(waitedMs)} for the Groq token budget (GROQ_TPM ${groqTpm()})`);
+      return fetchWithSingleRetry(
+        groqEndpoint,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model: groqModel(),
+            messages,
+            ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+            ...(options.temperature !== undefined ? { temperature: options.temperature } : {})
+          })
+        },
+        { signal: options.signal, beforeRetry }
+      );
+    }).catch((error: unknown) => {
+      if (error instanceof GroqLimiterError) throw new Error(noted(error.message));
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`Groq request failed before a response: ${redactGroqSecrets(reason, apiKey)}`);
+      throw new Error(noted(`Groq request failed before a response: ${redactGroqSecrets(reason, apiKey)}`));
     });
   const failure = async ({ response, retried }: { response: Response; retried: boolean }) => {
     const body = redactGroqSecrets(await response.text(), apiKey);
     return {
-      message: `Groq request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body.slice(0, 300)}`,
+      message: noted(`Groq request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body.slice(0, 300)}`),
       formatRefused: response.status === 400 && body.includes("response_format")
     };
   };
@@ -1289,26 +1354,109 @@ export async function callGroqJson(
   return text;
 }
 
+// PR-144: Groq's free tier caps a minute at a few thousand tokens, so the
+// ranking prompt is shrunk until it fits (Gemini and OpenAI are never touched).
+// The order is fixed and deterministic, and each step stops as soon as the
+// estimate fits:
+//   1. drop the verified-excerpt text, lowest-ranked resource first;
+//   2. cut snippet / cleanSummary / rawText to 240 characters, lowest-ranked first;
+//   3. pass fewer candidates, from the bottom of the list. The first candidate
+//      (the lead) is never removed and the order is never changed.
+// The list arrives in selection order, so the bottom is the lowest-ranked.
+const groqTrimmedFieldChars = 240;
+const groqRankingMinReserve = 2000;
+
+export function groqRankingReserve(): number {
+  return Math.max(groqCompletionReserve(), groqRankingMinReserve);
+}
+
+function groqSystemMessage(): string {
+  return `Reply with one JSON object that matches this JSON Schema exactly, and nothing else:\n${JSON.stringify(jsonSchema())}`;
+}
+
+function shortenText(text: string): string {
+  if (text.length <= groqTrimmedFieldChars) return text;
+  const cut = text.slice(0, groqTrimmedFieldChars);
+  const space = cut.lastIndexOf(" ");
+  return (space > groqTrimmedFieldChars / 2 ? cut.slice(0, space) : cut).trimEnd();
+}
+
+export function fitGroqRankingPrompt(
+  candidates: readonly CandidateResource[],
+  articleRead: ReadonlySet<string> | undefined,
+  budgetTokens: number,
+  systemChars: number
+): { candidates: CandidateResource[]; notes: string[]; estimate: number } {
+  const size = (list: readonly CandidateResource[]) => estimateTokens(systemChars + buildPrompt([...list], articleRead).length);
+  const original = size(candidates);
+  let list: CandidateResource[] = [...candidates];
+  const steps: string[] = [];
+  const done = () => size(list) <= budgetTokens;
+  if (!done()) {
+    let dropped = 0;
+    for (let index = list.length - 1; index >= 0 && !done(); index -= 1) {
+      const { sourceExcerpts, ...rest } = list[index] as CandidateResource & { sourceExcerpts?: string[] };
+      if (sourceExcerpts === undefined) continue;
+      list[index] = rest;
+      dropped += 1;
+    }
+    if (dropped > 0) steps.push(`dropped the excerpts of ${dropped} lowest-ranked resources`);
+  }
+  if (!done()) {
+    let shortened = 0;
+    for (let index = list.length - 1; index >= 0 && !done(); index -= 1) {
+      const { snippet, cleanSummary, rawText } = list[index];
+      const next = { snippet: shortenText(snippet), cleanSummary: shortenText(cleanSummary), rawText: shortenText(rawText) };
+      if (next.snippet === snippet && next.cleanSummary === cleanSummary && next.rawText === rawText) continue;
+      list[index] = { ...list[index], ...next };
+      shortened += 1;
+    }
+    if (shortened > 0) steps.push(`shortened the summaries of ${shortened} lowest-ranked resources to ${groqTrimmedFieldChars} characters`);
+  }
+  if (!done() && list.length > 1) {
+    const total = list.length;
+    while (list.length > 1 && !done()) list = list.slice(0, -1);
+    steps.push(`passed ${list.length} of ${total} candidates (the lowest-ranked were left out)`);
+  }
+  const estimate = size(list);
+  if (estimate > budgetTokens) {
+    throw new Error(
+      `Groq ranking prompt too large for Groq free tier (${estimate} est tokens): the budget is ${budgetTokens} (GROQ_TPM ${groqTpm()} minus ${groqRankingReserve()} reserved for the answer)${steps.length > 0 ? `, and that is after trimming (${steps.join("; ")})` : ""}; not sent.`
+    );
+  }
+  const notes =
+    steps.length > 0
+      ? [`trimmed the Groq prompt to fit GROQ_TPM ${groqTpm()} (est ${original} -> ${estimate} tokens, budget ${budgetTokens}): ${steps.join("; ")}`]
+      : [];
+  return { candidates: list, notes, estimate };
+}
+
 export async function rankAndSummarizeWithGroq(
   candidates: CandidateResource[],
   articleRead?: ReadonlySet<string>,
-  onFormatRefused?: (error: string) => void
+  onFormatRefused?: (error: string) => void,
+  onNote?: (note: string) => void
 ): Promise<RankAndSummarizeResult> {
   const apiKey = groqApiKey();
   if (!apiKey) {
     throw new Error("Missing GROQ_API_KEY environment variable.");
   }
   // json_object mode has no schema parameter, so the schema goes in a system
-  // message. The user message is the same prompt every other provider gets.
+  // message. The user message is the same prompt every other provider gets,
+  // shrunk only when Groq's per-minute budget needs it. The answer is still
+  // checked against the full candidate list.
+  const system = groqSystemMessage();
+  const fitted = fitGroqRankingPrompt(candidates, articleRead, Math.max(groqTpm() - groqRankingReserve(), 0), system.length);
+  for (const note of fitted.notes) {
+    console.warn(`Groq ranking: ${note}`);
+    onNote?.(note);
+  }
   const text = await callGroqJson(
     [
-      {
-        role: "system",
-        content: `Reply with one JSON object that matches this JSON Schema exactly, and nothing else:\n${JSON.stringify(jsonSchema())}`
-      },
-      { role: "user", content: buildPrompt(candidates, articleRead) }
+      { role: "system", content: system },
+      { role: "user", content: buildPrompt(fitted.candidates, articleRead) }
     ],
-    { apiKey, onFormatRefused }
+    { apiKey, onFormatRefused, onNote, completionReserve: groqRankingReserve() }
   );
   let parsed: unknown;
   try {

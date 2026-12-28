@@ -29,6 +29,9 @@ process.env.VERCEL = "1"; // in-memory thesis ledger
 process.env.GEMINI_API_KEY = GEMINI_KEY;
 process.env.RECOMMENDED_READING_FETCH_BODIES = "false";
 process.env.RELEVANCE_JUDGE = "off";
+// This suite is about failover wiring, not pacing: many runs in a second must
+// not wait on the Groq token window (PR-143). testGroqLimiter covers pacing.
+process.env.GROQ_TPM = "10000000";
 delete process.env.OPENAI_API_KEY;
 delete process.env.GROQ_MODEL;
 
@@ -191,6 +194,20 @@ for (const status of [400, 404]) {
   groqAnswer = () => new Response("model_not_found", { status });
   await run();
   assert.equal(groqCalls.length, 1);
+}
+
+// PR-143: a 429 with Retry-After is waited out, the retry succeeds, and the
+// wait is on the successful attempt as a note (an additive field).
+{
+  let seen = 0;
+  groqAnswer = (prompt) =>
+    ++seen === 1 ? new Response("slow down", { status: 429, headers: { "retry-after": "1" } }) : groqReply(rankReply(prompt));
+  const waited = await run();
+  assert.equal(waited.result.providerUsed, "groq");
+  assert.equal(groqCalls.length, 2);
+  const groqAttempt = waited.result.providerAttempts.find(({ provider, status }) => provider === "groq" && status === "success");
+  assert.match(groqAttempt?.note ?? "", /waited 1\.0s for Groq's Retry-After/);
+  assert.ok(!("note" in (failover.result.providerAttempts.find(({ provider }) => provider === "groq") ?? {})), "no note when nothing was waited");
 }
 
 // Both down: the existing deterministic fallback, degraded, every failure kept.

@@ -24,3 +24,28 @@ export function forceGeminiFail(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 export const forcedGeminiFailureMessage = "Gemini failure forced by FORCE_GEMINI_FAIL (failover test).";
+
+// PR-143: the free tier's tokens-per-minute cap is 8000 for openai/gpt-oss-120b
+// (on_demand, verified live 2026-12-28). The default leaves a margin under it.
+export const defaultGroqTpm = 6500;
+export const defaultGroqMaxWaitMs = 30000;
+// What a request is assumed to take out of the minute for its answer, on top of
+// its prompt. Estimation only: it is not sent as max_tokens.
+export const defaultGroqCompletionReserve = 1000;
+
+function positiveNumber(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function groqTpm(env: NodeJS.ProcessEnv = process.env): number {
+  return positiveNumber(env.GROQ_TPM, defaultGroqTpm);
+}
+
+export function groqMaxWaitMs(env: NodeJS.ProcessEnv = process.env): number {
+  return positiveNumber(env.GROQ_MAX_WAIT_MS, defaultGroqMaxWaitMs);
+}
+
+export function groqCompletionReserve(env: NodeJS.ProcessEnv = process.env): number {
+  return positiveNumber(env.GROQ_COMPLETION_RESERVE, defaultGroqCompletionReserve);
+}
