@@ -1,0 +1,524 @@
+[
+  {
+    "name": "Shopify Polaris Releases",
+    "url": "https://github.com/Shopify/polaris/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Polaris is a flagship DS; releases show token and component direction, increasingly with AI/MCP tooling.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "GitHub Primer React Releases",
+    "url": "https://github.com/primer/react/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Primer ships DS changes in public and GitHub writes openly about Copilot-assisted DS work.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Adobe Spectrum Web Components Releases",
+    "url": "https://github.com/adobe/spectrum-web-components/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Spectrum web-component layer; complements the React Spectrum feed already tracked.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Microsoft Fluent UI Releases",
+    "url": "https://github.com/microsoft/fluentui/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Large multi-platform DS with token and theming changes at scale.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Chakra UI Releases",
+    "url": "https://github.com/chakra-ui/chakra-ui/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Widely used React DS; token and recipe system changes plus MCP/LLM docs.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Panda CSS Releases",
+    "url": "https://github.com/chakra-ui/panda/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Token-driven styling engine; shows how tokens compile to code.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "MUI (Material UI) Releases",
+    "url": "https://github.com/mui/material-ui/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Most-used React DS; release notes and migration signals for mature systems.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Ant Design Releases",
+    "url": "https://github.com/ant-design/ant-design/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Enterprise DS with a large token/theme model and AI-oriented tooling.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Pinterest Gestalt Releases",
+    "url": "https://github.com/pinterest/gestalt/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Mature in-house DS published openly; good for governance and adoption patterns.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Radix Primitives Releases",
+    "url": "https://github.com/radix-ui/primitives/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Accessible primitives under many DSs; changes ripple into agent-generated UI.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "shadcn/ui Releases",
+    "url": "https://github.com/shadcn-ui/ui/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Registry + CLI + MCP model is the reference for AI-consumable component distribution.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "shadcn/ui Changelog",
+    "url": "https://ui.shadcn.com/docs/changelog",
+    "kind": "html",
+    "suggestedTier": "tier1",
+    "why": "Changelog for the registry and MCP server; fallback if releases.atom is sparse.",
+    "category": "Official",
+    "confidence": "html only"
+  },
+  {
+    "name": "Atlassian Design System What's New",
+    "url": "https://atlassian.design/whats-new",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Atlassian DS updates, including tokens and AI-facing guidance.",
+    "category": "Official",
+    "confidence": "html only"
+  },
+  {
+    "name": "Salesforce Lightning Design System Releases",
+    "url": "https://github.com/salesforce-ux/design-system/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Long-lived enterprise DS; styling hooks and tokens history.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Uber Base Design System",
+    "url": "https://base.uber.com/",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Uber's DS site; no feed expected, watch for blog/news changes.",
+    "category": "Official",
+    "confidence": "html only"
+  },
+  {
+    "name": "Wise Design (Neptune)",
+    "url": "https://wise.design/",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Wise's public DS; strong content-design and token documentation.",
+    "category": "Official",
+    "confidence": "html only"
+  },
+  {
+    "name": "Spotify Design",
+    "url": "https://spotify.design/",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Encore DS and design-engineering essays.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Airbnb Design (Medium)",
+    "url": "https://medium.com/feed/airbnb-design",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Design language system and design-engineering practice at scale.",
+    "category": "Practical",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Intuit Design (Medium)",
+    "url": "https://medium.com/feed/intuit-design",
+    "kind": "rss",
+    "suggestedTier": "tier3",
+    "why": "Intuit's design system and AI-assisted design practice.",
+    "category": "Practical",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Duolingo Blog (design)",
+    "url": "https://blog.duolingo.com/tag/design/",
+    "kind": "html",
+    "suggestedTier": "tier3",
+    "why": "Duolingo design system and design-engineering posts.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Zeroheight Blog",
+    "url": "https://zeroheight.com/blog/",
+    "kind": "html",
+    "suggestedTier": "tier1",
+    "why": "Vendor with the annual DS report; frequent practitioner content on governance and AI.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Knapsack Blog",
+    "url": "https://www.knapsack.cloud/blog",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "DS platform focused on design-to-code and AI-ready systems.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Supernova Blog",
+    "url": "https://www.supernova.io/blog",
+    "kind": "html",
+    "suggestedTier": "tier1",
+    "why": "Token/DS platform shipping MCP and AI-consumable DS features.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Specify Blog",
+    "url": "https://specifyapp.com/blog",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Design-token pipeline vendor; token sync and DTCG commentary.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Tokens Studio Plugin Releases",
+    "url": "https://github.com/tokens-studio/figma-plugin/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Replaces the dead Tokens Studio RSS; Figma-to-token workflow changes.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Tokens Studio sd-transforms Releases",
+    "url": "https://github.com/tokens-studio/sd-transforms/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Bridge between Tokens Studio and Style Dictionary; DTCG compatibility changes.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "DTCG Community Group Commits",
+    "url": "https://github.com/design-tokens/community-group/commits/main.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Commit stream of the W3C Design Tokens format spec; first signal of format changes.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Terrazzo Releases",
+    "url": "https://github.com/terrazzoapp/terrazzo/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "DTCG-native token toolchain (Cobalt successor); modern alternative to Style Dictionary.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Penpot Releases",
+    "url": "https://github.com/penpot/penpot/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Open-source design tool with tokens and an MCP angle; Figma alternative watch.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Figma Code Connect Releases",
+    "url": "https://github.com/figma/code-connect/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Maps Figma components to code; core of design-to-code with a DS.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Figma MCP Server Guide Commits",
+    "url": "https://github.com/figma/mcp-server-guide/commits/main.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Guidance repo for the Figma MCP server; changes show how Figma wants agents to use DSs.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Figma Release Notes",
+    "url": "https://www.figma.com/release-notes/",
+    "kind": "html",
+    "suggestedTier": "tier1",
+    "why": "Replaces the dead blog feed; product changes for variables, Dev Mode and Make.",
+    "category": "Official",
+    "confidence": "html only"
+  },
+  {
+    "name": "Storybook MCP Releases",
+    "url": "https://github.com/storybookjs/mcp/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Storybook's MCP addon so agents read component docs and stories.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Chromatic Blog",
+    "url": "https://www.chromatic.com/blog/rss.xml",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Visual testing and Storybook ecosystem; UI review in AI-assisted workflows.",
+    "category": "Practical",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Model Context Protocol Spec Releases",
+    "url": "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Protocol spec releases underpin every DS-over-MCP integration.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "MCP TypeScript SDK Releases",
+    "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "SDK changes affect anyone building a DS MCP server.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Playwright Releases",
+    "url": "https://github.com/microsoft/playwright/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Browser automation underlying visual QA and agent testing; Playwright MCP already tracked separately.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Claude Code Releases",
+    "url": "https://github.com/anthropics/claude-code/releases.atom",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Agent that consumes DS rules, MCP and skills; fast-moving behaviour changes.",
+    "category": "Official",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Builder.io Blog",
+    "url": "https://www.builder.io/blog/rss.xml",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Design-to-code and AI UI generation from a vendor in the space.",
+    "category": "Practical",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Hugging Face Papers",
+    "url": "https://huggingface.co/papers",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Daily curated AI papers; filter for UI generation and GUI agents.",
+    "category": "Research",
+    "confidence": "html only"
+  },
+  {
+    "name": "arXiv screenshot to code",
+    "url": "https://export.arxiv.org/api/query?search_query=all:%22screenshot%20to%20code%22&start=0&max_results=10&sortBy=submittedDate&sortOrder=descending",
+    "kind": "arxiv",
+    "suggestedTier": "tier1",
+    "why": "Design-to-code research, distinct from the tracked 'design to code' query.",
+    "category": "Research",
+    "confidence": "known feed"
+  },
+  {
+    "name": "arXiv design system",
+    "url": "https://export.arxiv.org/api/query?search_query=all:%22design%20system%22&start=0&max_results=10&sortBy=submittedDate&sortOrder=descending",
+    "kind": "arxiv",
+    "suggestedTier": "tier1",
+    "why": "Broader net than 'design systems AI'; catches papers that don't mention AI in title.",
+    "category": "Research",
+    "confidence": "known feed"
+  },
+  {
+    "name": "arXiv GUI agent",
+    "url": "https://export.arxiv.org/api/query?search_query=all:%22GUI%20agent%22&start=0&max_results=10&sortBy=submittedDate&sortOrder=descending",
+    "kind": "arxiv",
+    "suggestedTier": "tier2",
+    "why": "Agents that operate interfaces; informs agent-readable DS and accessibility.",
+    "category": "Research",
+    "confidence": "known feed"
+  },
+  {
+    "name": "arXiv web accessibility LLM",
+    "url": "https://export.arxiv.org/api/query?search_query=all:%22web%20accessibility%22%20AND%20LLM&start=0&max_results=10&sortBy=submittedDate&sortOrder=descending",
+    "kind": "arxiv",
+    "suggestedTier": "tier2",
+    "why": "LLMs for accessibility repair and audits; direct DS governance relevance.",
+    "category": "Research",
+    "confidence": "known feed"
+  },
+  {
+    "name": "arXiv front-end code generation",
+    "url": "https://export.arxiv.org/api/query?search_query=all:%22front-end%22%20AND%20%22code%20generation%22&start=0&max_results=10&sortBy=submittedDate&sortOrder=descending",
+    "kind": "arxiv",
+    "suggestedTier": "tier2",
+    "why": "Benchmarks of LLM-generated front-end code against component libraries.",
+    "category": "Research",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Design Systems News",
+    "url": "https://designsystemsnews.com/",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "Link roundup dedicated to design systems.",
+    "category": "Community",
+    "confidence": "html only"
+  },
+  {
+    "name": "EightShapes / Nathan Curtis (Medium)",
+    "url": "https://medium.com/feed/eightshapes-llc",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Foundational DS governance and tokens writing by Nathan Curtis.",
+    "category": "Practical",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Dan Mall",
+    "url": "https://danmall.me/articles/rss.xml",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "DS practice and design-engineering collaboration; Design System Collaborative.",
+    "category": "Practical",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Big Medium (Josh Clark)",
+    "url": "https://bigmedium.com/ideas/",
+    "kind": "html",
+    "suggestedTier": "tier2",
+    "why": "AI-era interface design thinking, including generative UI.",
+    "category": "Practical",
+    "confidence": "html only"
+  },
+  {
+    "name": "Adam Argyle",
+    "url": "https://nerdy.dev/rss.xml",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Chrome CSS/UI advocate; platform features that reshape token and component design.",
+    "category": "Practical",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Una Kravets",
+    "url": "https://una.im/rss.xml",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "CSS/UI platform and design-engineering; Chrome and Google design context.",
+    "category": "Practical",
+    "confidence": "guessed feed"
+  },
+  {
+    "name": "Smashing Magazine Articles",
+    "url": "https://www.smashingmagazine.com/feed/",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Feed for articles; the tracked entry points at the newsletter page only.",
+    "category": "Practical",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Simon Willison's Weblog",
+    "url": "https://simonwillison.net/atom/everything/",
+    "kind": "rss",
+    "suggestedTier": "tier1",
+    "why": "Best daily signal on LLM tooling, MCP and agent behaviour.",
+    "category": "Practical",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Nielsen Norman Group Articles",
+    "url": "https://www.nngroup.com/feed/rss/",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Replaces the dead AI topic page; research-backed UX and AI-in-design findings.",
+    "category": "Research",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Anthropic Engineering",
+    "url": "https://www.anthropic.com/engineering",
+    "kind": "html",
+    "suggestedTier": "tier1",
+    "why": "Engineering posts on agents, MCP and skills; directly shapes DS-for-agents practice.",
+    "category": "Official",
+    "confidence": "html only"
+  },
+  {
+    "name": "Deque Blog",
+    "url": "https://www.deque.com/blog/feed/",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Accessibility testing and axe; DS accessibility governance and AI a11y tooling.",
+    "category": "Practical",
+    "confidence": "known feed"
+  },
+  {
+    "name": "Adrian Roselli",
+    "url": "https://adrianroselli.com/feed",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "Rigorous accessibility guidance on components and patterns.",
+    "category": "Practical",
+    "confidence": "known feed"
+  },
+  {
+    "name": "W3C WAI News",
+    "url": "https://www.w3.org/WAI/news/feed.xml",
+    "kind": "rss",
+    "suggestedTier": "tier2",
+    "why": "WCAG and ARIA updates that DS components must track.",
+    "category": "Official",
+    "confidence": "guessed feed"
+  }
+]
