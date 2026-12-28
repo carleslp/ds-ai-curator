@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { collectCandidatesWithDiagnostics } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
-import { renderEmail } from "./emailTemplate.js";
+import { renderEmail, formatDisplayDate } from "./emailTemplate.js";
 
 const releaseHtml = `
 <h2>What's Changed</h2>
@@ -156,3 +156,11 @@ assert.equal(
 );
 
 console.log("Irrelevant GitHub release rejection test passed.");
+
+// PR-71: card dates are readable, and bad dates are omitted, never "Invalid Date".
+assert.equal(formatDisplayDate("Tue, 22 Dec 2026 11:57:04 GMT"), "22 Dec 2026");
+assert.equal(formatDisplayDate("2026-12-22T23:59:59Z"), "22 Dec 2026");
+assert.equal(formatDisplayDate(""), "");
+assert.equal(formatDisplayDate(undefined), "");
+assert.equal(formatDisplayDate("not a date"), "");
+console.log("Date formatting checks passed.");

@@ -80,6 +80,24 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#039;");
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// Feed dates arrive as RFC-822 / ISO strings. Readers get "22 Dec 2026" (UTC
+// date); blank or unparseable input yields "" so callers omit the date rather
+// than print "Invalid Date" or a raw timestamp.
+export function formatDisplayDate(value: unknown): string {
+  const raw = cleanText(String(value ?? ""));
+  if (!raw) return "";
+  const time = Date.parse(raw);
+  if (Number.isNaN(time)) return "";
+  const d = new Date(time);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+function metaLine(type: string, date: string): string {
+  return [cleanText(type), date].filter(Boolean).join(" · ");
+}
+
 function safeUrl(value: unknown): string {
   const url = String(value ?? "").trim();
   if (url.startsWith("http://") || url.startsWith("https://")) return url;
@@ -99,7 +117,7 @@ function renderSectionLabel(label: string): string {
 }
 
 function renderResourceItem(resource: Resource): string {
-  const date = cleanText(resource.published_date || resource.date || "Recent");
+  const date = formatDisplayDate(resource.published_date || resource.date);
   const displayTitle = cleanText(resource.editorialTitle || resource.title);
   // The model is prompted to target summary at 280, why_it_matters_to_our_team
   // at 220, and ignore_risk at 180 (this card's render budget), with a much
@@ -112,7 +130,7 @@ function renderResourceItem(resource: Resource): string {
 
   return `
 <div style="margin-bottom:6px;font-size:11px;${FONT_CAPTION}">
-  ${escapeHtml(cleanText(resource.type))} · ${escapeHtml(date)}
+  ${escapeHtml(metaLine(resource.type, date))}
 </div>
 <div style="font-size:17px;font-weight:700;color:${COLOR_DARK};line-height:1.4;margin-bottom:8px;${FONT_HEAD}">
   <a href="${safeUrl(resource.url)}" style="color:${COLOR_DARK};text-decoration:none;">
@@ -188,7 +206,7 @@ function renderEditorsPick(editorsPick: Resource | null): string {
   // text uncropped.
   const summary = cleanText(editorsPick.cleanSummary ?? editorsPick.summary);
   const whyItMatters = editorsPick.why_it_matters_to_our_team ? cleanText(editorsPick.why_it_matters_to_our_team) : "";
-  const date = cleanText(editorsPick.published_date || editorsPick.date || "Recent");
+  const date = formatDisplayDate(editorsPick.published_date || editorsPick.date);
   const detailRows = [
     ["Why it counts", editorsPick.why_selected],
     ["What changes for us", editorsPick.expected_impact_on_workflow],
@@ -199,7 +217,7 @@ function renderEditorsPick(editorsPick: Resource | null): string {
   return `
                     ${renderSectionLabel("Editor's Pick")}
                     <div style="margin-bottom:8px;font-size:11px;${FONT_CAPTION}">
-                      ${escapeHtml(cleanText(editorsPick.type))} · ${escapeHtml(date)}
+                      ${escapeHtml(metaLine(editorsPick.type, date))}
                     </div>
                     <div style="font-size:22px;font-weight:700;color:${COLOR_DARK};line-height:1.3;margin-bottom:12px;${FONT_HEAD}">
                       <a href="${safeUrl(editorsPick.url)}" style="color:${COLOR_DARK};text-decoration:none;">
