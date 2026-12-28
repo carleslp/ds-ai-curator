@@ -11,7 +11,7 @@ import {
 } from "./editorialContexts.js";
 import type { EditorialBrief } from "./editorialBrief.js";
 import type { NarrativeExtraction } from "./narrativeExtraction.js";
-import { cleanText, truncateText } from "./textUtils.js";
+import { cleanText, lowercaseFirst, truncateText } from "./textUtils.js";
 
 type EditorialFields = Pick<
   Digest,
@@ -458,9 +458,7 @@ function buildSignal(
     const positionSentence = position ? ` ${position.charAt(0).toUpperCase()}${position.slice(1)}.` : "";
     return polishSignal(
       publicationSafeText(
-        `The shift is not that ${oldAssumption.charAt(0).toLowerCase()}${oldAssumption.slice(1)}; it is that ${newReality
-          .charAt(0)
-          .toLowerCase()}${newReality.slice(1)}.${positionSentence}`
+        `The shift is not that ${lowercaseFirst(oldAssumption)}; it is that ${lowercaseFirst(newReality)}.${positionSentence}`
       )
     );
   }
@@ -472,9 +470,7 @@ function buildSignal(
     const takeawaySentence = readerTakeaway ? ` ${readerTakeaway.charAt(0).toUpperCase()}${readerTakeaway.slice(1)}.` : "";
     return polishSignal(
       publicationSafeText(
-        `The shift is not that ${oldAssumption.charAt(0).toLowerCase()}${oldAssumption.slice(1)}; it is that ${newReality
-          .charAt(0)
-          .toLowerCase()}${newReality.slice(1)}.${takeawaySentence}`
+        `The shift is not that ${lowercaseFirst(oldAssumption)}; it is that ${lowercaseFirst(newReality)}.${takeawaySentence}`
       )
     );
   }
@@ -595,7 +591,7 @@ function buildTeamQuestions(context: ImpactContext, contractMode: boolean, narra
   return contractMode
     ? [
     narrative?.oldAssumption && narrative?.newReality
-      ? `Where are we still operating as if ${narrative.oldAssumption.charAt(0).toLowerCase()}${narrative.oldAssumption.slice(1).replace(/[.]+$/, "")}?`
+      ? `Where are we still operating as if ${lowercaseFirst(withoutTerminalPunctuation(narrative.oldAssumption))}?`
       : `What would need to change in ${surfaces} for this signal to become usable in our workflow?`,
     "What documentation or Azure DevOps metadata would our internal Design System Agent need before it could act safely?",
     // narrative.implicationForDesignSystemTeams (narrativeExtraction.ts) is one
@@ -628,7 +624,7 @@ function buildNextWeekWatchlist(context: HorizonContext, contractMode: boolean, 
     // sentences, longest 116 chars — 110 was 6 chars short and clipped it with
     // an ellipsis (see PR-19). 130 covers the true max with margin.
     return [
-      `Watch for examples that confirm whether ${truncateText(narrative.newReality.charAt(0).toLowerCase() + narrative.newReality.slice(1), 130)}`,
+      `Watch for examples that confirm whether ${truncateText(lowercaseFirst(narrative.newReality), 130)}`,
       "Track whether tooling connects generated output back to component intent, documentation, QA, and governance.",
       "Look for teams publishing concrete review rules instead of broad AI productivity claims."
     ];

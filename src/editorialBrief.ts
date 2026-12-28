@@ -1,6 +1,6 @@
 import type { EvidenceReasoningDebug, SignalEvidence } from "./editorialThesis.js";
 import type { NarrativeExtraction } from "./narrativeExtraction.js";
-import { cleanText, truncateText } from "./textUtils.js";
+import { cleanText, lowercaseFirst, truncateText } from "./textUtils.js";
 
 export type EditorialBriefEvidenceMapping = {
   title: string;
@@ -145,16 +145,16 @@ export function buildEditorialBrief(input: EditorialBriefInput): EditorialBrief 
   // ellipsis on the pairing this template is built around (see PR-19); 250
   // covers the true worst case with margin.
   const experiment = compact(
-    `Because ${reason.charAt(0).toLowerCase()}${reason.slice(1)}, start with one high-use component and ${takeaway.charAt(0).toLowerCase()}${takeaway.slice(1)}.`,
+    `Because ${lowercaseFirst(reason)}, start with one high-use component and ${lowercaseFirst(takeaway)}.`,
     250
   );
   const discussionQuestions = [
-    `Where are we still assuming ${withoutPeriod(frame.oldAssumption).charAt(0).toLowerCase()}${withoutPeriod(frame.oldAssumption).slice(1)}?`,
+    `Where are we still assuming ${lowercaseFirst(withoutPeriod(frame.oldAssumption))}?`,
     "Which system rule would an internal agent still have to infer?",
-    `What would make this new reality operational rather than aspirational: ${withoutPeriod(frame.newReality).toLowerCase()}?`
+    `What would make this new reality operational rather than aspirational: ${lowercaseFirst(withoutPeriod(frame.newReality))}?`
   ];
   const watchlist = [
-    `Watch for tools that make this new reality concrete: ${withoutPeriod(frame.newReality).toLowerCase()}.`,
+    `Watch for tools that make this new reality concrete: ${lowercaseFirst(withoutPeriod(frame.newReality))}.`,
     "Track whether teams publish review rules alongside generated output.",
     "Look for workflow examples where resources validate the story instead of carrying it."
   ];

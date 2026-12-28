@@ -4,6 +4,7 @@ import { getDailyDigest } from "./digestService.js";
 import { buildDebugResponse, dailyDigestStatusCode } from "./digestResponse.js";
 import { renderEmail } from "./emailTemplate.js";
 import { loadShortlistBodies } from "./shortlistBodies.js";
+import { lowercaseFirst } from "./textUtils.js";
 
 // Runs the real pipeline with only the network mocked: feeds, article pages and
 // Gemini. Covers how article bodies and the relevance judge are wired in.
@@ -145,6 +146,29 @@ assert.ok(durationMs >= 0);
 assert.deepEqual(counts, { attempted: 4, ok: 0, blocked: 0, budgetSkipped: 0, failed: 4 });
 assert.deepEqual(failures.map(({ reason }) => reason), articles.map(() => "http-404"));
 assert.ok(logged.some((line) => line.includes("[bodyFetch] 4/4 bodies missing")), "missing bodies must be logged");
+
+// PR-112: a sentence placed after other words keeps the capital of a name.
+assert.equal(
+  withoutBodies.result.digest.suggestedExperiment,
+  "Because Design Systems increasingly need to expose structured intent that agents can retrieve, compare, and apply safely, start with one high-use component and treat system readability as delivery infrastructure, not documentation polish."
+);
+assert.equal(
+  withoutBodies.result.digest.teamDiscussionQuestions[0],
+  "Where are we still operating as if Design Systems primarily publish guidance that humans interpret during design and implementation?"
+);
+assert.ok(!/\bdesign Systems?\b|\baI\b/.test(withoutBodies.html));
+for (const [sentence, expected] of [
+  ["AI-assisted component work can be reviewed.", "AI-assisted component work can be reviewed."],
+  ["Design-to-code quality depends on the model.", "design-to-code quality depends on the model."],
+  ["Design tokens carry intent.", "design tokens carry intent."],
+  ["Generated UI is only useful with context.", "generated UI is only useful with context."],
+  ["Storybook documents states.", "Storybook documents states."],
+  ["I started with buttons.", "I started with buttons."],
+  ["It worked.", "it worked."],
+  ["", ""]
+]) {
+  assert.equal(lowercaseFirst(sentence), expected);
+}
 
 // Readable, refused and walled pages are counted apart.
 pageResponse = (n) =>

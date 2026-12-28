@@ -98,3 +98,13 @@ export function formatDisplayDate(value: unknown): string {
   const d = new Date(time);
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
+
+// Words that keep their capital inside a sentence: "I", acronyms and mixed-case
+// names (AI-assisted, LLMs, GitHub), our own "Design System", and product names.
+const keepsCapital =
+  /^(?:I\b|[A-Z]\w*[A-Z]|Design (?:System|Token)s?\b|(?:Figma|Storybook|React|Azure|Claude|Cursor|Gemini|Google|Microsoft|Adobe|Brad)\b)/;
+
+// Lowercases the first letter of a sentence so it can follow other words.
+export function lowercaseFirst(value: string): string {
+  return keepsCapital.test(value) ? value : `${value.charAt(0).toLowerCase()}${value.slice(1)}`;
+}

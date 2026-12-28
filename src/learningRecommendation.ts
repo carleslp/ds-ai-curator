@@ -5,7 +5,7 @@ import type { EditorialRoleAssignment, EditorialRoleDebug, EditorialRoleFit } fr
 import type { EditorialSelectionDecision } from "./editorialSelection.js";
 import type { CandidateSignal, SignalEvidence } from "./editorialThesis.js";
 import { machineryTermsIn } from "./editorialContracts.js";
-import { cleanText, decodeHtmlEntities, stripHtmlTags, truncateText } from "./textUtils.js";
+import { cleanText, decodeHtmlEntities, stripHtmlTags, truncateText, lowercaseFirst } from "./textUtils.js";
 
 export type LearningRecommendation = {
   title: string;
@@ -823,7 +823,7 @@ function scoreCandidate(candidate: CandidateResource, thesisTerms: Set<string>):
 
 function relationshipToThesisFor(candidate: CandidateResource, input: LearningRecommendationInput): string {
   const thesis = input.editorialBrief.thesis || input.thesis?.claim || "this week's thesis";
-  return truncateText(`${candidate.title} helps unpack the practical meaning of ${thesis.charAt(0).toLowerCase()}${thesis.slice(1)}`, 180);
+  return truncateText(`${candidate.title} helps unpack the practical meaning of ${lowercaseFirst(thesis)}`, 180);
 }
 
 // A sentence opening with a bare conversational reply ("Not really, but...",
@@ -870,10 +870,6 @@ function firstMatch(sentences: string[], signals: string[], maxLength: number, e
     if (signals.some((signal) => lower.includes(signal))) return sentence;
   }
   return null;
-}
-
-function lowercaseFirst(value: string): string {
-  return value ? `${value.charAt(0).toLowerCase()}${value.slice(1)}` : value;
 }
 
 // Sentences that demonstrate something concrete (a worked example, an actual
