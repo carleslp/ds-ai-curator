@@ -60,7 +60,7 @@ npm start
 
 ```json
 {
-  "subject": "DS × AI Curator — 2026-06-25",
+  "subject": "DS × AI Curator — 25 Jun 2026",
   "html": "<!DOCTYPE html>...",
   "digest": {
     "date": "2026-06-25",

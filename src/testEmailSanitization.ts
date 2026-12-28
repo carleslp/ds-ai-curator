@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { collectCandidatesWithDiagnostics } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
 import { buildPlainText, buildPreheader } from "./emailText.js";
+import { buildSubject } from "./digestService.js";
 import { renderEmail, formatDisplayDate, COLOR_ACCENT_TEXT } from "./emailTemplate.js";
 
 const releaseHtml = `
@@ -170,6 +171,11 @@ for (const [date, expected] of [["2026-12-28", "28 Dec 2026"], ["Undated issue",
     assert.ok(output.includes(expected), expected);
     assert.ok(expected === date || !output.includes(date), "no raw ISO date");
   }
+}
+// PR-138: the mail subject carries the date as the header prints it.
+for (const [date, expected] of [["2026-12-28", "DS × AI Curator — 28 Dec 2026"], ["Undated issue", "DS × AI Curator — Undated issue"]]) {
+  assert.equal(buildSubject(date), expected);
+  assert.ok(renderEmail(withEditorialSections({ date, trend_summary: "Subject.", resources: [] })).includes(expected.split(" — ")[1]), "header and subject agree");
 }
 console.log("Date formatting checks passed.");
 

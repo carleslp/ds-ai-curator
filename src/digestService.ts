@@ -75,7 +75,7 @@ import {
 import { groqApiKey } from "./groqConfig.js";
 import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, teachingEvidenceUrls, toJudgeItem, verifiedExcerpts, type JudgeDebug } from "./relevanceJudge.js";
 import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
-import { truncateText } from "./textUtils.js";
+import { formatDisplayDate, truncateText } from "./textUtils.js";
 import {
   createLedgerPreview,
   readThesisLedger,
@@ -372,8 +372,10 @@ function todayIsoDate(): string {
   }).format(new Date());
 }
 
+// The date reads as it does in the header (PR-138). A date formatDisplayDate()
+// cannot read is printed as it is, as in the header.
 export function buildSubject(date: string): string {
-  return `DS × AI Curator — ${date}`;
+  return `DS × AI Curator — ${formatDisplayDate(date) || date}`;
 }
 
 function createEmergencyFallbackDigest(): Digest {
