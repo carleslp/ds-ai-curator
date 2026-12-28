@@ -2,21 +2,23 @@ import assert from "node:assert/strict";
 import type { CandidateResource } from "./collectCandidates.js";
 import { buildPrompt, rankAndSummarizeWithGemini, rankAndSummarizeWithGroq } from "./rankAndSummarize.js";
 import { resetGroqLimiter } from "./groqLimiter.js";
+import { defaultGroqTpm, groqRankingMargin, groqTpm } from "./groqConfig.js";
 
 // PR-144: the Groq ranking request is shrunk, deterministically and in a fixed
-// order, until its estimate fits under GROQ_TPM minus the answer's reserve; if
-// it cannot fit it is not sent. Gemini is never trimmed.
+// order, until its estimate fits under GROQ_TPM minus GROQ_RANKING_MARGIN (PR-146:
+// the answer's reserve paces the window, it is not taken off the prompt budget);
+// if it cannot fit it is not sent. Gemini is never trimmed.
 const warnings: string[] = [];
 const logged = (): string[] => warnings.slice();
 console.warn = (...args: unknown[]) => void warnings.push(args.join(" "));
 process.env.GROQ_API_KEY = "gsk_test-prompt-key";
 process.env.GEMINI_API_KEY = "test-gemini-key";
 process.env.GROQ_MAX_WAIT_MS = "1";
-process.env.GROQ_TPM = "12000";
+process.env.GROQ_TPM = "9000";
 process.env.GROQ_COMPLETION_RESERVE = "1000";
-const RESERVE = 2000; // ranking reserves at least this much for its answer
-const BUDGET = 12000 - RESERVE;
-const estimate = (chars: number) => Math.ceil(chars / 3.5);
+const MARGIN = 500; // GROQ_RANKING_MARGIN default
+const BUDGET = 9000 - MARGIN;
+const estimate = (chars: number) => Math.ceil(chars / 3.8);
 
 const longText = (label: string, chars: number) => `${label} `.repeat(Math.ceil(chars / (label.length + 1))).slice(0, chars);
 const candidate = (n: number, over: Partial<CandidateResource> & { sourceExcerpts?: string[] } = {}): CandidateResource & { sourceExcerpts?: string[] } => ({
@@ -125,7 +127,7 @@ assert.ok(fullEstimate > BUDGET, `fixture is over budget (${fullEstimate})`);
 }
 
 // (2) Then teasers and summaries are cut to 240 characters.
-const eight = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => candidate(n, { sourceExcerpts: undefined }));
+const eight = [1, 2, 3, 4].map((n) => candidate(n, { sourceExcerpts: undefined }));
 {
   const sizeWithoutExcerpts = estimate(buildPrompt(eight).length) + 800;
   assert.ok(sizeWithoutExcerpts > BUDGET, `fixture is over budget without excerpts (${sizeWithoutExcerpts})`);
@@ -164,7 +166,38 @@ const many = Array.from({ length: 40 }, (_, index) => withExcerpts(index + 1));
     /prompt too large for Groq free tier \(\d+ est tokens\)/
   );
   assert.equal(sent.length, 0, "not sent");
-  process.env.GROQ_TPM = "12000";
+  process.env.GROQ_TPM = "9000";
+}
+
+// PR-146: the defaults. GROQ_TPM 7500 and a 500 margin make a 7000 budget; the
+// answer's reserve is no longer taken off it. The fixed rubric and schema are
+// ~6200 est tokens (chars / 3.8), so Groq ranking must run with several
+// candidates, not be cut down to one and then refused.
+{
+  delete process.env.GROQ_TPM;
+  delete process.env.GROQ_COMPLETION_RESERVE;
+  delete process.env.GROQ_RANKING_MARGIN;
+  assert.equal(defaultGroqTpm, 7500);
+  assert.equal(groqTpm(), 7500);
+  assert.equal(groqRankingMargin(), 500);
+  process.env.GROQ_RANKING_MARGIN = "1200";
+  assert.equal(groqRankingMargin(), 1200, "GROQ_RANKING_MARGIN overrides");
+  process.env.GROQ_RANKING_MARGIN = "nope";
+  assert.equal(groqRankingMargin(), 500, "a bad value falls back");
+  delete process.env.GROQ_RANKING_MARGIN;
+  const six2 = [1, 2, 3, 4, 5, 6].map(lean);
+  const { notes } = await groq(six2);
+  const seen = candidatesIn(sent[0].prompt);
+  const fixed = sentEstimate(sent[0]) - estimate(JSON.stringify(seen, null, 2).length);
+  assert.ok(fixed > 5800 && fixed < 6600, `fixture's fixed part is realistic (~6200), got ${fixed}`);
+  // 6171 fixed + ~250 a lean candidate: the 7000 budget holds the lead and a few
+  // more. Before PR-146 the budget (4500) was under the fixed part: one, then refused.
+  assert.ok(seen.length >= 3, `Groq ranking runs with several candidates at the defaults, got ${seen.length}`);
+  assert.equal(seen[0].title, six2[0].title, "the lead stays");
+  assert.ok(sentEstimate(sent[0]) <= 7000, `within 7500 - 500, est ${sentEstimate(sent[0])}`);
+  assert.match(notes.join("|"), new RegExp(`passed ${seen.length} of 6 candidates`));
+  process.env.GROQ_TPM = "9000";
+  process.env.GROQ_COMPLETION_RESERVE = "1000";
 }
 
 // Gemini is untouched: the full prompt, excerpts, text and every candidate.

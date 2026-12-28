@@ -7,7 +7,8 @@ import { groqMaxWaitMs, groqTpm } from "./groqConfig.js";
 // It paces requests; it never changes what is sent.
 
 const WINDOW_MS = 60_000;
-const CHARS_PER_TOKEN = 3.5;
+// PR-146: 3.8 (was 3.5). Real requests sit near 8000 tokens where 3.5 said ~9000.
+const CHARS_PER_TOKEN = 3.8;
 
 type Entry = { at: number; tokens: number };
 let entries: Entry[] = [];
@@ -21,8 +22,9 @@ export function resetGroqLimiter(): void {
   tail = Promise.resolve();
 }
 
-// Conservative on purpose: English runs near 4 characters a token, JSON and
-// code less.
+// Slightly conservative on purpose: English runs near 4 characters a token, JSON
+// and code less. A 413 note ("Limit N, Requested M") in providerAttempts lets the
+// owner recalibrate it.
 export function estimateTokens(chars: number): number {
   return Math.ceil(chars / CHARS_PER_TOKEN);
 }

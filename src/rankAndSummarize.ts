@@ -16,6 +16,7 @@ import {
   groqEndpoint,
   groqMaxWaitMs,
   groqModel,
+  groqRankingMargin,
   groqTpm
 } from "./groqConfig.js";
 import {
@@ -1363,9 +1364,17 @@ export async function callGroqJson(
 //   3. pass fewer candidates, from the bottom of the list. The first candidate
 //      (the lead) is never removed and the order is never changed.
 // The list arrives in selection order, so the bottom is the lowest-ranked.
+// PR-146: the budget is GROQ_TPM minus GROQ_RANKING_MARGIN. The answer's reserve
+// is not subtracted: Groq's size check counts the prompt, and the answer is paced
+// through the rolling window by the limiter (see groqRankingReserve).
 const groqTrimmedFieldChars = 240;
 const groqRankingMinReserve = 2000;
 
+export function groqRankingBudget(): number {
+  return Math.max(groqTpm() - groqRankingMargin(), 0);
+}
+
+// Pacing only (limiter window), never part of the prompt budget.
 export function groqRankingReserve(): number {
   return Math.max(groqCompletionReserve(), groqRankingMinReserve);
 }
@@ -1421,7 +1430,7 @@ export function fitGroqRankingPrompt(
   const estimate = size(list);
   if (estimate > budgetTokens) {
     throw new Error(
-      `Groq ranking prompt too large for Groq free tier (${estimate} est tokens): the budget is ${budgetTokens} (GROQ_TPM ${groqTpm()} minus ${groqRankingReserve()} reserved for the answer)${steps.length > 0 ? `, and that is after trimming (${steps.join("; ")})` : ""}; not sent.`
+      `Groq ranking prompt too large for Groq free tier (${estimate} est tokens): the budget is ${budgetTokens} (GROQ_TPM ${groqTpm()} minus GROQ_RANKING_MARGIN ${groqRankingMargin()})${steps.length > 0 ? `, and that is after trimming (${steps.join("; ")})` : ""}; not sent.`
     );
   }
   const notes =
@@ -1446,7 +1455,7 @@ export async function rankAndSummarizeWithGroq(
   // shrunk only when Groq's per-minute budget needs it. The answer is still
   // checked against the full candidate list.
   const system = groqSystemMessage();
-  const fitted = fitGroqRankingPrompt(candidates, articleRead, Math.max(groqTpm() - groqRankingReserve(), 0), system.length);
+  const fitted = fitGroqRankingPrompt(candidates, articleRead, groqRankingBudget(), system.length);
   for (const note of fitted.notes) {
     console.warn(`Groq ranking: ${note}`);
     onNote?.(note);

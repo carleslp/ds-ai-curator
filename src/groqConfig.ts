@@ -27,11 +27,21 @@ export const forcedGeminiFailureMessage = "Gemini failure forced by FORCE_GEMINI
 
 // PR-143: the free tier's tokens-per-minute cap is 8000 for openai/gpt-oss-120b
 // (on_demand, verified live 2026-12-28). The default leaves a margin under it.
-export const defaultGroqTpm = 6500;
+// PR-146: 7500 (was 6500) now that the estimate is calibrated at 3.8 chars a
+// token: one real request of about 8000 was refused ("Limit 8000, Requested
+// 8179") and an earlier one of the same kind went through.
+export const defaultGroqTpm = 7500;
 export const defaultGroqMaxWaitMs = 30000;
 // What a request is assumed to take out of the minute for its answer, on top of
 // its prompt. Estimation only: it is not sent as max_tokens.
 export const defaultGroqCompletionReserve = 1000;
+
+// PR-146: how far under GROQ_TPM the ranking PROMPT is kept. Groq's request-size
+// check (HTTP 413) counts the prompt only; the answer's tokens count against the
+// rolling window, which the limiter paces with GROQ_COMPLETION_RESERVE. So the
+// reserve is no longer subtracted from the prompt budget; this small margin
+// covers the estimate's error instead.
+export const defaultGroqRankingMargin = 500;
 
 function positiveNumber(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -48,4 +58,8 @@ export function groqMaxWaitMs(env: NodeJS.ProcessEnv = process.env): number {
 
 export function groqCompletionReserve(env: NodeJS.ProcessEnv = process.env): number {
   return positiveNumber(env.GROQ_COMPLETION_RESERVE, defaultGroqCompletionReserve);
+}
+
+export function groqRankingMargin(env: NodeJS.ProcessEnv = process.env): number {
+  return positiveNumber(env.GROQ_RANKING_MARGIN, defaultGroqRankingMargin);
 }
