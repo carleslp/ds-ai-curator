@@ -1,4 +1,5 @@
 import http from "node:http";
+import { checkDigestAuth } from "./auth.js";
 import { getDailyDigest } from "./digestService.js";
 import { buildDailyDigestResponse, buildDebugResponse } from "./digestResponse.js";
 
@@ -35,6 +36,12 @@ const server = http.createServer(async (request, response) => {
       error: "Not found",
       available_routes: ["/api/daily-digest", "/api/debug-digest", "/daily-digest", "/health"]
     });
+    return;
+  }
+
+  const auth = checkDigestAuth(request.headers["x-digest-key"]);
+  if (!auth.ok) {
+    jsonResponse(response, auth.status, auth.body);
     return;
   }
 

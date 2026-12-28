@@ -1,8 +1,10 @@
 import { getDailyDigest } from "../src/digestService.js";
+import { checkDigestAuth } from "../src/auth.js";
 import { buildDailyDigestResponse } from "../src/digestResponse.js";
 
 type VercelRequest = {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
 };
 
 type VercelResponse = {
@@ -15,6 +17,13 @@ export default async function handler(request: VercelRequest, response: VercelRe
   if (request.method && request.method !== "GET") {
     response.setHeader("Allow", "GET");
     response.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+
+  const auth = checkDigestAuth(request.headers?.["x-digest-key"]);
+  if (!auth.ok) {
+    response.setHeader("Cache-Control", "no-store");
+    response.status(auth.status).json(auth.body);
     return;
   }
 
