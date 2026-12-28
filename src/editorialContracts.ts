@@ -146,6 +146,25 @@ export const futureLookingWords: readonly string[] = [
   "complicates",
   "breaks"
 ];
+// Style rules for model-written copy. Kept apart from bannedTerms because a hit
+// is not a leak and must never fail a section. Exported so the generation
+// prompt states the same words.
+export const unsupportedIntensifiers: readonly string[] = [
+  "instantly",
+  "always",
+  "never",
+  "inevitably",
+  "completely",
+  "entirely",
+  "effortlessly",
+  "seamlessly",
+  "revolutionize",
+  "revolutionizes",
+  "revolutionized",
+  "revolutionizing",
+  "revolutionary"
+];
+export const spelledOutAi = "artificial intelligence";
 const futureLookingPattern = new RegExp(`\\b(${futureLookingWords.join("|")})\\b`, "i");
 
 const stopWords = new Set([
@@ -390,7 +409,7 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
         { label: "At most two sentences (a thesis, not an article-by-article recap)", pass: sentenceCount(digest.theSignal) <= maxSignalSentences },
         { label: "No raw URL in the prose", pass: !/https?:\/\//i.test(digest.theSignal) }
       ],
-      ["Answers what is newly true this week.", "Must stay abstract and avoid named artifacts."]
+      ["Answers what is newly true this week.", "Makes one claim, anchored in something named from this week's reading."]
     ),
     editorsPick: sectionResult(
       editorsPickText(digest.editorsPick),

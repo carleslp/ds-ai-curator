@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { z } from "zod";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
-import { bannedTerms, futureLookingWords, maxSignalSentences } from "./editorialContracts.js";
+import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
 import { cleanText } from "./textUtils.js";
@@ -207,6 +207,26 @@ Publication checks (text that breaks one of these is not published as written):
 - This list does not apply to title, source, url or directDesignSystemEvidence. Copy titles exactly.
 `;
 
+// Ties the three carried sections to this week's input (PR-74). Kept out of the
+// publication checks above: nothing here causes text to be rejected.
+function specificityGuidance(candidates: CandidateResource[]): string {
+  const names = candidates.map(({ title, source }) => `  - ${JSON.stringify(title)} (${source})`).join("\n");
+  return `
+Specificity rules (a section that could run unchanged in any other week has failed):
+- theSignal: anchor the claim in at least one specific, named thing from the resources you return in "resources": a named tool, release, paper or practice. Refer to it by its title or source as given in the input. Lead with the claim, then let the named thing carry it; do not recap the article.
+- supportingSignals: each item must be traceable to one resource you return in "resources", and must say which one by title or source. Use a different resource for each item when you return enough of them.
+- nextWeekWatchlist: each item names one concrete, checkable thing: a named project, release, standard or event that appears in the input. Say what a reader would look for to know it happened. Do not invent a release, version, date or event.
+- nextWeekWatchlist: open each item differently. The required forward-looking word can sit anywhere in the item, so do not start every item with "Watch whether", "Track if" or "Check when".
+- When a title is long, contains a word or phrase from the publication checks, or contains a period, question mark or exclamation mark, do not quote it in these three sections. Use the source name or the name of the tool, paper or practice instead.
+- Claim only what the named resource supports. Do not make unqualified universal claims about all teams, every tool or any system; say who or what the claim holds for.
+- Do not use these words in any reader-facing field, except inside an exact title: ${unsupportedIntensifiers.map((word) => `"${word}"`).join(", ")}.
+- Write "AI". Do not spell it out as "${spelledOutAi}", except inside an exact title.
+- Do not repeat a content word within a sentence.
+Titles and sources in the input. Cite only the ones you return in "resources"; nextWeekWatchlist may draw on any of them:
+${names || "  (none)"}
+`;
+}
+
 function todayIsoDate(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "UTC",
@@ -251,6 +271,7 @@ Never write "As Principal Design System Lead" or "I would".
 
 ${editorialVoiceGuidance}
 ${publicationContractGuidance}
+${specificityGuidance(candidates)}
 
 Prioritize:
 - AI-assisted Design System workflows
@@ -381,9 +402,9 @@ Rules:
 - If fewer than 5 candidates are worth reading, return fewer than 5 and set needsMoreSources: true.
 - Never fabricate resources.
 - Trend summary must be max 120 words and focus only on AI impact on Design Systems, Figma, Storybook, tokens, documentation, governance, QA, or agents.
-- theSignal must be maximum 140 words. It must identify emerging themes across the selected resources instead of summarizing each article. It must never sound like ChatGPT.
-- supportingSignals must contain exactly 3 short editorial observations about selected evidence and ecosystem trends, not individual article summaries.
-- nextWeekWatchlist must contain 2-3 short items to watch next week.
+- theSignal must be maximum 140 words. It must make one claim about the selected resources, anchored in at least one of them by name, instead of summarizing each article. It must never sound like ChatGPT.
+- supportingSignals must contain exactly 3 short editorial observations, each traceable to one named selected resource. State what that resource implies; do not summarize it.
+- nextWeekWatchlist must contain 2-3 short items, each about one named, checkable thing.
 - why_it_matters_to_our_team must be unique for each resource and explain exactly how the resource could influence our team's work with Figma libraries, Storybook, design tokens, documentation, accessibility, QA, the internal Design System Agent, or the internal QA Agent.
 - why_selected must explain the editorial reason this item earned a slot.
 - expected_impact_on_workflow must describe the practical impact on our enterprise workflow.
