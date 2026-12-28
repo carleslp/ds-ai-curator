@@ -228,7 +228,7 @@ const changelogPage = `<main>
 <a href="/changelog/${daysFromNow(-6).slice(0, 10)}-code-connect/">Code Connect files are checked in pull requests</a>
 <a href="/changelog/an-undated-entry/">An undated entry about design tokens</a>
 </main>`;
-const changelogItems = parseHtmlItems(changelogPage, { name: "GitHub Blog", url: "https://github.blog/changelog/", kind: "html", tier: 2, sourceScore: 4 });
+const changelogItems = parseHtmlItems(changelogPage, { name: "GitHub Blog", url: "https://github.blog/changelog/", kind: "html", tier: 2, sourceScore: 4, category: "Official" });
 assert.deepEqual(changelogItems.map(({ published_date }) => published_date), ["2026-03-06", daysFromNow(-6).slice(0, 10), ""]);
 const changelogOut = finalizeCandidates(changelogItems);
 assert.deepEqual(changelogOut.candidates.map(({ title }) => title.split(" ")[0]).sort(), ["An", "Code"]);

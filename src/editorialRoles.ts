@@ -1,6 +1,7 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import type { EditorialQualification } from "./editorialQualification.js";
 import type { EditorialSelectionDecision } from "./editorialSelection.js";
+import { curatedSources } from "./sources.js";
 import type { TopicClassification } from "./topicClassifier.js";
 import { cleanText } from "./textUtils.js";
 import { scoredRawText } from "./scoringText.js";
@@ -28,6 +29,10 @@ export type EditorialRoleAssignment = {
   url: string;
   source: string;
   primaryRole: EditorialRole;
+  // The primary role by the category declared in sources.ts. Collection calls a
+  // source it does not know "Official", which made every practitioner's essay
+  // Evidence. Only the Editor's Pick check reads this.
+  pickRole: EditorialRole;
   possibleEditorialRoles: EditorialRoleFit[];
 };
 
@@ -355,6 +360,13 @@ function primaryRoleFor(fits: EditorialRoleFit[]): EditorialRole {
   return fits[0]?.role ?? "Ignore";
 }
 
+const declaredCategories = new Map(curatedSources.map(({ name, category }) => [name, category]));
+
+function withDeclaredCategory(candidate: CandidateResource): CandidateResource {
+  const declared = candidate.sourceCategory === "Official" ? declaredCategories.get(candidate.source) : undefined;
+  return declared ? { ...candidate, sourceCategory: declared } : candidate;
+}
+
 export function assignEditorialRoles(params: AssignEditorialRolesParams): EditorialRoleDebug {
   const qualificationByUrl = new Map(params.editorialQualification.map((item) => [normalizeUrl(item.url), item]));
   const selectionByUrl = new Map(params.editorialSelection.map((item) => [normalizeUrl(item.url), item]));
@@ -362,12 +374,10 @@ export function assignEditorialRoles(params: AssignEditorialRolesParams): Editor
   const roleCounts = emptyRoleCounts();
 
   const roleAssignments = params.candidates.map((candidate): EditorialRoleAssignment => {
-    const fits = roleFitsFor(
-      candidate,
-      qualificationByUrl.get(normalizeUrl(candidate.url)),
-      selectionByUrl.get(normalizeUrl(candidate.url)),
-      topicsByUrl.get(normalizeUrl(candidate.url))
-    );
+    const key = normalizeUrl(candidate.url);
+    const fitsFor = (item: CandidateResource) =>
+      roleFitsFor(item, qualificationByUrl.get(key), selectionByUrl.get(key), topicsByUrl.get(key));
+    const fits = fitsFor(candidate);
     const primaryRole = primaryRoleFor(fits);
     roleCounts[primaryRole] += 1;
 
@@ -376,6 +386,7 @@ export function assignEditorialRoles(params: AssignEditorialRolesParams): Editor
       url: candidate.url,
       source: candidate.source,
       primaryRole,
+      pickRole: primaryRoleFor(fitsFor(withDeclaredCategory(candidate))),
       possibleEditorialRoles: fits
     };
   });

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { finalizeCandidates, type CandidateResource } from "./collectCandidates.js";
 import { scoreEditorialCandidate } from "./editorialEngine.js";
 import { evaluateEditorialQualification } from "./editorialQualification.js";
+import { assignEditorialRoles } from "./editorialRoles.js";
 import { selectEditorialCandidates } from "./editorialSelection.js";
 import { selectEditorialThesis } from "./editorialThesis.js";
 import { aiEvidenceForText, designSystemEvidenceForText } from "./filterCandidates.js";
+import { curatedSources } from "./sources.js";
 import { classifyCandidateTopics } from "./topicClassifier.js";
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -205,6 +207,33 @@ assert.equal(categoryOf({ title: "Design system audits", source: "X", url: "http
 assert.notEqual(categoryOf({ title: "Managing worker threads and configuration" }), "Social");
 assert.notEqual(categoryOf({ title: "Configuring design tokens for React" }), "Talk");
 assert.equal(categoryOf({ title: "Design tokens at Config", source: "Config 2026" }), "Talk");
+
+// PR-119: every source declares its category. It differs from the inferred one
+// only where inference had no better answer than its "Official" default.
+const articleUrl = (name: string, url: string) => (name === "Design Systems Collective" ? "https://www.designsystemscollective.com/post" : url);
+const changed = curatedSources.filter(({ name, url, category }) => categoryOf({ title: "Notes on component contracts", source: name, url: articleUrl(name, url) }) !== category);
+assert.deepEqual(changed.map(({ name, category }) => [name, category]), [
+  ["Design Systems Collective", "Practical"],
+  ["Sparkbox Foundry", "Practical"],
+  ["Brad Frost", "Practical"]
+]);
+for (const { name, category } of curatedSources) if (/Releases$|^GitHub|Playwright MCP/.test(name)) assert.equal(category, "Official", name);
+// It opens the Pick to an essay and nothing else: scores, gates and the role
+// other sections read stay as they were.
+const rolesOf = (item: Raw) => {
+  const essay = collected(item);
+  const editorialSelection = selectEditorialCandidates([essay]).decisions;
+  const [{ primaryRole, pickRole }] = assignEditorialRoles({ candidates: [essay], editorialQualification: [evaluateEditorialQualification(essay)], editorialSelection, topicClassifications: [] }).roleAssignments;
+  return { category: essay.sourceCategory, rejection: editorialSelection[0].rejectionReason, primaryRole, pickRole };
+};
+const essay = { title: "Building design systems for an agentic future", snippet: "New episode.", url: "https://bradfrost.com/blog/post/agentic" };
+const known = rolesOf({ ...essay, source: "Brad Frost" });
+assert.equal(known.category, "Official");
+assert.equal(known.primaryRole, "Evidence");
+assert.notEqual(known.pickRole, "Evidence");
+assert.match(known.rejection, /./, "a declared category does not lift a selection check");
+assert.equal(rolesOf({ ...essay, source: "An unlisted blog" }).pickRole, "Evidence");
+assert.equal(rolesOf({ title: "Storybook 11.1 docgen", source: "Storybook Releases", url: "https://github.com/storybookjs/storybook/releases/tag/v11.1.0" }).pickRole, "Evidence");
 
 // PR-97G: our own evidence label ("Storybook workflow anchor") is not article text.
 const wallpaper = collected({ title: "Storybook wallpaper pack", snippet: "Ten free backgrounds with the Storybook logo." });

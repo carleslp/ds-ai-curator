@@ -124,6 +124,13 @@ assert.equal(recent.debug.pipelineCounts.staleDroppedCount, 0);
 const githubCard = [recent.result.digest.editorsPick, ...recent.result.digest.resources].find((card) => card?.url === github.url);
 assert.equal(githubCard?.published_date, daysAgo(5).slice(0, 10));
 
+// --- Source category (PR-119) ---
+
+// An essay by a practitioner can be the Pick. A changelog entry still cannot.
+assert.equal(issue.pick, bradFrost.source);
+assert.equal(issue.result.editorialSelection.find(({ url }) => url === bradFrost.url)?.sourceCategory, "Official", "only the Pick check reads the declared category");
+assert.notEqual(recent.pick, github.source);
+
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);
 report("Issue depth test passed.");
