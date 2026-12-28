@@ -61,6 +61,8 @@ export type PipelineCounts = {
   // future. They are treated as dateless; whether they pass is a flag.
   datelessCount?: number;
   datelessDroppedCount?: number;
+  // Ranked candidates removed by the per-source-family cap, before the global cap.
+  familyCappedCount?: number;
 };
 
 export type CandidateCollectionResult = {
@@ -86,6 +88,9 @@ type UnscoredCandidateResource = Omit<
 >;
 
 const maxCandidates = 30;
+// One prolific source (or one family of near-identical sources, such as the
+// fourteen arXiv queries) must not fill the shortlist on its own.
+export const maxCandidatesPerSourceFamily = 4;
 const requestTimeoutMs = 8000;
 
 function stripTags(value: string): string {
@@ -808,6 +813,32 @@ export function isRecentEnough(
   return (Date.now() - published) / msPerDay <= 730;
 }
 
+// Sources that are really one publisher queried several ways share a family.
+// Everything else is its own family. (sources.ts has no family field; this
+// keys on the naming convention the list already uses.)
+export function sourceFamily(sourceName: string): string {
+  const name = sourceName.trim().toLowerCase();
+  if (name.startsWith("arxiv")) return "arxiv";
+  if (name.startsWith("medium")) return "medium";
+  return name;
+}
+
+export function capPerSourceFamily<T extends Pick<CandidateResource, "source">>(
+  ranked: T[],
+  perFamily: number = maxCandidatesPerSourceFamily
+): T[] {
+  const counts = new Map<string, number>();
+  return ranked.filter((candidate) => {
+    const family = sourceFamily(candidate.source);
+    const used = counts.get(family) ?? 0;
+    if (used >= perFamily) {
+      return false;
+    }
+    counts.set(family, used + 1);
+    return true;
+  });
+}
+
 function dedupeCandidates<T extends Pick<CandidateResource, "url" | "title">>(candidates: T[]): T[] {
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
@@ -857,7 +888,7 @@ export function finalizeCandidates(
   const datelessCount = english.filter((candidate) => trustedPublishedTime(candidate.published_date) === undefined).length;
   const englishAndRecent = english.filter((candidate) => isRecentEnough(candidate, allowDateless));
 
-  const finalized = englishAndRecent
+  const ranked = englishAndRecent
     .map(scoreCandidate)
     .sort((a, b) => {
       const audienceDifference = b.readerValue + b.learningValue - (a.readerValue + a.learningValue);
@@ -874,8 +905,9 @@ export function finalizeCandidates(
       }
 
       return a.sourceTier - b.sourceTier;
-    })
-    .slice(0, maxCandidates);
+    });
+  const familyCapped = capPerSourceFamily(ranked);
+  const finalized = familyCapped.slice(0, maxCandidates);
 
   return {
     candidates: finalized,
@@ -887,7 +919,8 @@ export function finalizeCandidates(
       englishAndRecentCount: englishAndRecent.length,
       finalCount: finalized.length,
       datelessCount,
-      datelessDroppedCount: allowDateless ? 0 : datelessCount
+      datelessDroppedCount: allowDateless ? 0 : datelessCount,
+      familyCappedCount: ranked.length - familyCapped.length
     }
   };
 }

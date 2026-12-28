@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calculateRecencyScore, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+import { calculateRecencyScore, capPerSourceFamily, sourceFamily, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
 
 const htmlSource = { name: "Example Blog", url: "https://blog.example.com/", kind: "html", tier: "tier1", sourceScore: 4 } as never;
 
@@ -223,5 +223,31 @@ const empty = summarizeSourceResult(feedSrc, []);
 assert.equal(empty.success, false);
 assert.equal(empty.rawItems, 0);
 assert.match(empty.reason, /0 items extracted/);
+
+// PR-52: per-source-family cap (4) applied before the global cap of 30.
+const big = Array.from({ length: 20 }, (_, i) => mk(100 + i, daysFromNow(-1), "Big Blog"));
+const others = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"].flatMap((name, k) => [mk(200 + k * 2, daysFromNow(-2), name), mk(201 + k * 2, daysFromNow(-3), name)]);
+const capped = finalizeCandidates([...big, ...others], { allowDateless: true });
+const perSource = new Map<string, number>();
+for (const c of capped.candidates) perSource.set(c.source, (perSource.get(c.source) ?? 0) + 1);
+assert.equal(perSource.get("Big Blog"), 4, "A source with 20 items contributes at most 4.");
+for (const name of ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]) {
+  assert.equal(perSource.get(name), 2, `${name} keeps both of its items.`);
+}
+assert.equal(capped.candidates.length, 16);
+assert.equal(capped.pipelineCounts.familyCappedCount, 16, "Sixteen surplus items from the prolific source are recorded as capped.");
+
+// The cap runs before the global cap: 10 sources x 4 items = 40 -> 30 final, none above 4 each.
+const wide = Array.from({ length: 10 }, (_, k) => Array.from({ length: 6 }, (_, i) => mk(300 + k * 10 + i, daysFromNow(-1), `Wide ${k}`))).flat();
+const wideOut = finalizeCandidates(wide, { allowDateless: true });
+assert.equal(wideOut.candidates.length, 30);
+assert.ok(new Set(wideOut.candidates.map((c) => c.source)).size >= 8, "The global cap of 30 is filled across many sources, not by the first few.");
+
+// Families: the arXiv query sources and the Medium tag feeds are one family each.
+assert.equal(sourceFamily("arXiv Figma"), sourceFamily("arXiv MCP"));
+assert.equal(sourceFamily("Medium Figma"), sourceFamily("Medium Design Tokens"));
+assert.notEqual(sourceFamily("Vercel"), sourceFamily("Vercel AI SDK"));
+const arxiv = [1, 2, 3].flatMap((q) => [1, 2, 3, 4, 5].map((n) => ({ source: `arXiv q${q}`, n })));
+assert.equal(capPerSourceFamily(arxiv).length, 4, "Fourteen arXiv queries share one allowance of 4.");
 
 console.log("Collect candidates test passed.");
