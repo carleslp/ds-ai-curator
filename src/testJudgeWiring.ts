@@ -100,6 +100,8 @@ function judgeReply(prompt: string): string {
       specificity: 4,
       audienceFit: 4,
       reason: "JUDGE-REASON",
+      whyRead: "It turns a naming debate into a contract with one owner and a test.",
+      readerGain: "You can choose the first component whose variants need a written contract.",
       verdict: label(title)
     }))
   );
@@ -252,12 +254,11 @@ assert.deepEqual(off.debug.judge, { mode: "off", status: "off", removedUrls: [],
 assert.equal(off.debug.bodyFetch.attempted, 0);
 assert.equal(judgePrompts.length, 0);
 const offPrompts = [...rankPrompts];
-// PR-154: the best article for Recommended Reading is already a card, so the next
-// one is recommended instead of printing the same article twice.
-assert.deepEqual(shown(off), [lead.title, accessibility.title, walkthrough.title]);
+// PR-161: the judge writes the reason to read, so without it nothing is recommended.
+assert.deepEqual(shown(off), [lead.title, accessibility.title]);
 assert.deepEqual(off.result.digest.resources.map(({ title }) => title), [accessibility.title]);
-assert.equal(off.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
-assert.match(off.result.learningRecommendation.recommendedReadingSelectionReason, /"Accessibility checks for MCP generated screens"\) collided with one of this issue's cards/);
+assert.equal(off.result.learningRecommendation.recommendedReading, null);
+assert.match(off.result.learningRecommendation.teachingCandidatesRejected.find(({ url }) => url === walkthrough.url)?.reason ?? "", /reason to read it is missing/);
 
 // shadow (the default, also for an unknown value): even when the judge rejects
 // everything, or fails, the issue is identical. Only the debug output changes.
@@ -345,6 +346,9 @@ rejectedTitles = [];
 const allKept = await run();
 assert.deepEqual(shown(allKept), [lead.title, accessibility.title, tokenArticle.title, walkthrough.title]);
 assert.equal(allKept.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
+// PR-154: the best article for it is already a card, so the next one is
+// recommended instead of printing the same article twice.
+assert.match(allKept.result.learningRecommendation.recommendedReadingSelectionReason, /"Accessibility checks for MCP generated screens"\) collided with one of this issue's cards/);
 assert.equal(allKept.result.evidenceReasoning.discardedCount, 0);
 assert.equal(off.result.evidenceReasoning.discardedCount, 2);
 const saidOnce = allKept.result.narrativeExtraction.supportingObservations;

@@ -28,6 +28,8 @@ Limits set in code, not measurements:
 
 Collecting sources and fetching the Recommended Reading candidates come on top. Shadow mode takes as long as enforce mode.
 
+Recommended Reading appears only in enforce mode: the judge writes the reason to read the article and the reader takeaway. If it writes neither, or they fail the checks, the section is omitted.
+
 ## Function duration on Vercel
 
 `vercel.json` sets `builds[].config.maxDuration` to 300 for both digest functions. The plan's maximum still applies.

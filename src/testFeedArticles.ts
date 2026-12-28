@@ -88,6 +88,10 @@ process.env.RELEVANCE_JUDGE = "enforce";
 for (const name of ["OPENAI_API_KEY", "GROQ_API_KEY", "CURATOR_MAX_AGE_DAYS", "CURATOR_ALLOW_DATELESS", "RECOMMENDED_READING_FETCH_BODIES"]) delete process.env[name];
 
 let rejected: string[] = [];
+const notesFor = (title: string) => ({
+  whyRead: `It follows one team through the choices behind "${title.split(" ").slice(0, 3).join(" ")}" and says what each one cost.`,
+  readerGain: "You can decide which review question to ask before a new variant is added."
+});
 let theWeek = "Brad Frost describes one system behind twenty sites.";
 let theSignal = "Component contracts now decide whether agents reuse a system.";
 type Ranked = { title: string; source: string; url: string };
@@ -102,7 +106,7 @@ const answers = {
       const article = articles.find((item) => item.title === title)!;
       return {
         id: Number(id), dsQuote: article.dsQuote, aiQuote: article.aiQuote, dsSubstance: 5, aiOrPracticeSubstance: 4,
-        specificity: 5, audienceFit: 5, reason: "JUDGE-REASON", verdict: rejected.includes(title) ? "reject" : "keep"
+        specificity: 5, audienceFit: 5, reason: "JUDGE-REASON", verdict: rejected.includes(title) ? "reject" : "keep", ...notesFor(title)
       };
     }),
   rank: (prompt: string) => {
@@ -232,7 +236,8 @@ teaserFeeds = [];
 assert.doesNotMatch(teachingRejection(issue, checks), /could not be fetched/);
 const { recommendedReading } = issue.result.learningRecommendation;
 assert.equal(recommendedReading?.title, checks.title, "was: no Recommended Reading in any live run");
-assert.ok(recommendedReading.whyRecommended.includes("case study across 10 product areas and 40+ component sets"), "written from the article");
+assert.deepEqual([recommendedReading.whyRecommended, recommendedReading.readerGain], Object.values(notesFor(checks.title)), "the judge's words, not a sentence of the page (PR-161)");
+assert.ok(issue.html.includes("which review question to ask before a new variant is added"));
 assert.ok(issue.html.includes(checks.url));
 assert.equal(new Set(issue.requests).size, issue.requests.length, "no page is fetched twice");
 // A rejected article does not come back this way.

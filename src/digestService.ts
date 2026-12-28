@@ -1404,7 +1404,9 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         selectionDecisions: selectionResult.decisions,
         editorialRoles,
         // Every item has a verdict, even if some lack a second vote ("partial").
-        ...(judgeMode === "enforce" && judge.telemetry?.itemsUnjudged === 0 && judge.status !== "skipped" ? { verifiedUrls: teachingEvidenceUrls(judge.verdicts) } : {})
+        ...(judgeMode === "enforce" && judge.telemetry?.itemsUnjudged === 0 && judge.status !== "skipped" ? { verifiedUrls: teachingEvidenceUrls(judge.verdicts) } : {}),
+        // The judge's notes change the issue, so shadow mode does not use them.
+        ...(judgeMode === "enforce" ? { readingNotes: new Map(judge.verdicts.map((verdict) => [verdict.url, verdict])) } : {})
       },
       {
         // A second request can fail where the first did not, and Medium refuses

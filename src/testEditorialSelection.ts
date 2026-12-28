@@ -6,7 +6,7 @@ import { evaluateEditorialQualification, qualifyEditorialCandidates } from "./ed
 import { assignEditorialRoles } from "./editorialRoles.js";
 import { selectEditorialCandidates } from "./editorialSelection.js";
 import { selectEditorialThesis } from "./editorialThesis.js";
-import { selectLearningRecommendation } from "./learningRecommendation.js";
+import { selectLearningRecommendation, type ReadingNotes } from "./learningRecommendation.js";
 import { extractNarrativeFrame } from "./narrativeExtraction.js";
 import { classifyCandidatesTopics } from "./topicClassifier.js";
 
@@ -268,6 +268,11 @@ const roleFixtureBodies: Record<string, string> = {
     "The takeaway is that documentation is becoming infrastructure. A short walkthrough: start with one component, capture the intent, and let both people and agents verify it the same way. " +
     "This essay explains the pattern and why AI-readable documentation matters for mature Design System teams.".repeat(3)
 };
+const essayNotes = {
+  whyRead: "It treats component documentation as a runtime input and shows which fields an agent needs first.",
+  readerGain: "You can pick one component and decide which of its rules to write down for agents."
+};
+const readingNotes = new Map([["https://medium.com/design-systems/who-are-we-writing-for-now", essayNotes]]);
 const roleFetcher = async (url: string): Promise<string | null> => roleFixtureBodies[url] ?? null;
 const roleLearningRecommendation = await selectLearningRecommendation(
   {
@@ -278,7 +283,8 @@ const roleLearningRecommendation = await selectLearningRecommendation(
     editorialQualification: roleQualification.editorialQualification,
     allResources: roleFixtureCandidates,
     selectionDecisions: roleSelection.decisions,
-    editorialRoles
+    editorialRoles,
+    readingNotes
   },
   { fetchArticleBody: roleFetcher }
 );
@@ -313,7 +319,7 @@ assert.doesNotMatch(JSON.stringify(roleLearningRecommendation), /helps unpack th
 // PR-130: Recommended Reading needs an article the judge verified, a real title,
 // a teaser and a reason to read. Without them it is omitted, with the reason.
 const essayUrl = "https://medium.com/design-systems/who-are-we-writing-for-now";
-const recommend = async (change: Partial<(typeof roleFixtureCandidates)[number]> = {}, body = roleFixtureBodies[essayUrl], verifiedUrls?: Set<string>) => {
+const recommend = async (change: Partial<(typeof roleFixtureCandidates)[number]> = {}, body = roleFixtureBodies[essayUrl], verifiedUrls?: Set<string>, notes: ReadingNotes = essayNotes) => {
   const changed = roleFixtureCandidates.map((item) => (item.url === essayUrl ? { ...item, ...change } : item));
   const debug = await selectLearningRecommendation(
     {
@@ -325,18 +331,19 @@ const recommend = async (change: Partial<(typeof roleFixtureCandidates)[number]>
       allResources: changed,
       selectionDecisions: roleSelection.decisions,
       editorialRoles,
-      verifiedUrls
+      verifiedUrls,
+      readingNotes: new Map([[essayUrl, notes]])
     },
     { fetchArticleBody: async () => body }
   );
-  return { title: debug.recommendedReading?.title, rejected: debug.teachingCandidatesRejected.find(({ url }) => url === essayUrl)?.reason ?? "" };
+  return { recommendation: debug.recommendedReading, title: debug.recommendedReading?.title, rejected: debug.teachingCandidatesRejected.find(({ url }) => url === essayUrl)?.reason ?? "" };
 };
 assert.equal((await recommend({}, undefined, new Set([essayUrl]))).title, "Who Are We Writing For Now?");
 for (const [label, result, reason] of [
   ["not verified by the judge", await recommend({}, undefined, new Set()), /verified quote/],
   ["title is a button label", await recommend({ title: "Session details" }), /navigation\/section label/],
   ["no teaser", await recommend({ snippet: "", cleanSummary: "" }), /no teaser/],
-  ["nothing to say why", await recommend({}, "Design System documentation is becoming operational knowledge that agents act on, and component metadata is structured. ".repeat(3)), /worth the time/]
+  ["nothing to say why", await recommend({}, undefined, undefined, {}), /reason to read it is missing and the reader takeaway is missing/]
 ] as const) {
   assert.equal(result.title, undefined, label);
   assert.match(result.rejected, reason, label);
@@ -365,6 +372,31 @@ for (const [label, result] of [
   assert.ok(result.title, `${label}: ${result.rejected}`);
 }
 
+// PR-161: both lines are written by the judge about this article, and the article
+// is not recommended without them. The blurb is the live one of 2026-12-28.
+const written = (await recommend()).recommendation;
+assert.deepEqual([written?.whyRecommended, written?.readerGain], [essayNotes.whyRead, essayNotes.readerGain]);
+const blurb = "Whether you’re considering investing in a design system or leading an established program, there is a chapter here for your team.";
+const withNotes = (notes: Partial<typeof essayNotes>) => recommend({}, `${essayBody} ${blurb}`, undefined, { ...essayNotes, ...notes });
+for (const [notes, reason] of [
+  [{ readerGain: "" }, /reader takeaway is missing/],
+  [{ whyRead: "" }, /reason to read it is missing/],
+  [{ whyRead: blurb.replace("’", "'") }, /reason to read it is copied from the page/],
+  [{ whyRead: "It helps anyone considering investing in a design system or leading an established program today." }, /reason to read it is copied from the page/],
+  [{ readerGain: blurb }, /reader takeaway is copied from the page/],
+  [{ whyRead: "Worth your time because it shows the actual mechanics, not just the concept: a naming contract." }, /stock phrase/],
+  [{ whyRead: "A great article." }, /too short/],
+  [{ whyRead: "It is the strongest candidate on component contracts for agents." }, /internal vocabulary/],
+  [{ whyRead: "It shows how veinte teams share one component contract with agents." }, /not in English/],
+  [{ readerGain: essayNotes.whyRead }, /repeats the reason/]
+] as const) {
+  const result = await withNotes(notes);
+  assert.equal(result.title, undefined, JSON.stringify(notes));
+  assert.match(result.rejected, reason, JSON.stringify(notes));
+}
+// Seven words in a row are ordinary overlap: names and set phrases need them.
+assert.ok((await withNotes({ whyRead: "It speaks to people leading an established program, there is one worked case per role." })).title);
+
 // PR-159: a Practice-primary essay with a Teaching fit may be Recommended Reading.
 // Practice without a Teaching fit, and Evidence, stay out.
 const withRole = async (primaryRole: "Teaching" | "Practice" | "Evidence", teachingFit: boolean) => {
@@ -392,7 +424,8 @@ const withRole = async (primaryRole: "Teaching" | "Practice" | "Evidence", teach
       allResources: roleFixtureCandidates,
       selectionDecisions: roleSelection.decisions,
       editorialRoles: roles,
-      verifiedUrls: new Set([essayUrl])
+      verifiedUrls: new Set([essayUrl]),
+      readingNotes
     },
     { fetchArticleBody: async () => roleFixtureBodies[essayUrl] }
   );
@@ -893,6 +926,8 @@ const learningSelectionResult = selectEditorialCandidates([
     rankingExplanation: "Practical source. Useful but less explanatory than the deep essay."
   })
 ]);
+// PR-161: without editorial roles there is no article text and no written reason,
+// so nothing is recommended (it used to be a bare title).
 const learningRecommendation = await selectLearningRecommendation({
   editorialBrief,
   thesis: evidenceReasoningResult.leadSignal,
@@ -900,15 +935,8 @@ const learningRecommendation = await selectLearningRecommendation({
   qualifiedResources: learningSelectionResult.qualifiedCandidates,
   selectionDecisions: learningSelectionResult.decisions
 });
-
-assert.ok(learningRecommendation.recommendation, "Learning Recommendation should select a teaching artifact when one exists.");
-assert.equal(
-  learningRecommendation.recommendation?.url,
-  "https://medium.com/design-systems/ai-ready-component-docs-design-system-work",
-  "Learning Recommendation should prefer the artifact that teaches the thesis over release notes."
-);
-assert.ok(learningRecommendation.whyItWon.length > 0, "Learning Recommendation debug should explain why the winner won.");
-assert.ok(learningRecommendation.alternativesLost.length >= 1, "Learning Recommendation debug should explain why alternatives lost.");
+assert.equal(learningRecommendation.recommendation, null);
+assert.match(learningRecommendation.nullReason, /needs editorial roles and an article body/);
 assert.equal(learningRecommendation.nullConsidered, true, "Learning Recommendation should explicitly consider null.");
 
 const nullLearningSelection = selectEditorialCandidates([

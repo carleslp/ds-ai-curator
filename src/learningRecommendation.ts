@@ -5,7 +5,8 @@ import type { EditorialRoleAssignment, EditorialRoleDebug, EditorialRoleFit } fr
 import type { EditorialSelectionDecision } from "./editorialSelection.js";
 import type { CandidateSignal, SignalEvidence } from "./editorialThesis.js";
 import { machineryTermsIn } from "./editorialContracts.js";
-import { cleanText, decodeHtmlEntities, stripHtmlTags, lowercaseFirst } from "./textUtils.js";
+import { foreignWordsIn } from "./englishText.js";
+import { cleanText, decodeHtmlEntities, stripHtmlTags } from "./textUtils.js";
 
 export type LearningRecommendation = {
   title: string;
@@ -93,10 +94,9 @@ type Stage1Survivor = {
 type Stage2Judged = {
   survivor: Stage1Survivor;
   bodyFetched: boolean;
-  // Written from the article body, never from the selection counts. At least one
-  // of the two is non-empty.
-  whyWorthYourTime: string;
-  readerTakeaway: string;
+  // Written by the judge from the article; both passed readingNoteProblem.
+  whyRead: string;
+  readerGain: string;
   thesisTermMatches: number;
   connectedToThesis: boolean;
   teachingSignalCount: number;
@@ -119,48 +119,12 @@ type LearningRecommendationInput = {
   // The articles the relevance judge read and backed with a verified quote. Set
   // only when it judged every item in enforce mode; nothing else is recommended.
   verifiedUrls?: ReadonlySet<string>;
+  // What the judge wrote for the reader, by URL. An article without usable notes
+  // is not recommended.
+  readingNotes?: ReadonlyMap<string, ReadingNotes>;
 };
 
-type ScoredLearningCandidate = {
-  candidate: CandidateResource;
-  score: number;
-  relationScore: number;
-  teachingScore: number;
-  avoidPenalty: number;
-  reasons: string[];
-};
-
-const preferredCategories = new Set<CandidateResource["sourceCategory"]>(["Practical", "Talk", "Community"]);
-
-const teachingTerms = [
-  "guide",
-  "tutorial",
-  "walkthrough",
-  "essay",
-  "explainer",
-  "talk",
-  "lesson",
-  "course",
-  "how to",
-  "example",
-  "examples",
-  "checklist",
-  "playbook",
-  "pattern",
-  "case study",
-  "deep dive"
-];
-
-const avoidedTerms = [
-  "release notes",
-  "changelog",
-  "releases.atom",
-  "github.com/releases",
-  "api reference",
-  "reference documentation",
-  "rfc",
-  "specification"
-];
+export type ReadingNotes = { whyRead?: string; readerGain?: string };
 
 const stopWords = new Set([
   "the",
@@ -644,7 +608,8 @@ async function stage2BodyJudgment(
   shortlist: Stage1Survivor[],
   connectedUrls: Set<string>,
   thesisTerms: Set<string>,
-  fetchArticleBody: ArticleBodyFetcher
+  fetchArticleBody: ArticleBodyFetcher,
+  readingNotes: ReadonlyMap<string, ReadingNotes>
 ): Promise<{ judged: Stage2Judged[]; rejected: TeachingCandidateRejectionDebug[] }> {
   const rejected: TeachingCandidateRejectionDebug[] = [];
   const bodies = await Promise.all(
@@ -683,15 +648,19 @@ async function stage2BodyJudgment(
       return;
     }
 
-    // Both lines come from the article itself. With neither, the card would be a
-    // bare title that gives no reason to read it.
-    const why = writeWhyWorthYourTime(body);
-    const readerTakeaway = writeReaderTakeaway(body, why.evidence);
-    if (!why.text && !readerTakeaway) {
-      rejected.push({
-        ...survivorRef(survivor),
-        reason: "Skipped in Stage 2 because the article has no sentence that shows why it is worth the time."
-      });
+    // Both lines are the judge's, written after reading the article. Without
+    // either, the card would be a bare title that gives no reason to read it.
+    const { candidate } = survivor;
+    const { whyRead = "", readerGain = "" } = readingNotes.get(candidate.url) ?? {};
+    const pageText = [body, candidate.snippet, candidate.cleanSummary].join(" | ");
+    const names = [candidate.title, candidate.source];
+    const whyProblem = readingNoteProblem(whyRead, pageText, names);
+    const gainProblem =
+      readingNoteProblem(readerGain, pageText, names) ??
+      (wordsOf(readerGain).join(" ") === wordsOf(whyRead).join(" ") ? "repeats the reason to read it" : null);
+    if (whyProblem || gainProblem) {
+      const problems = [whyProblem && `the reason to read it ${whyProblem}`, gainProblem && `the reader takeaway ${gainProblem}`];
+      rejected.push({ ...survivorRef(survivor), reason: `Skipped in Stage 2 because ${problems.filter(Boolean).join(" and ")}.` });
       return;
     }
 
@@ -699,8 +668,8 @@ async function stage2BodyJudgment(
     judged.push({
       survivor,
       bodyFetched: true,
-      whyWorthYourTime: why.text,
-      readerTakeaway,
+      whyRead,
+      readerGain,
       thesisTermMatches,
       connectedToThesis,
       teachingSignalCount,
@@ -741,7 +710,7 @@ async function selectRoleBasedRecommendation(
   }
 
   // Stage 2: body-based thesis-connection + teaching comparison, shortlist only.
-  const { judged, rejected: stage2Rejected } = await stage2BodyJudgment(shortlist, connectedUrls, thesisTerms, fetchArticleBody);
+  const { judged, rejected: stage2Rejected } = await stage2BodyJudgment(shortlist, connectedUrls, thesisTerms, fetchArticleBody, input.readingNotes ?? new Map());
   rejected.push(...stage2Rejected);
 
   const considered: TeachingCandidateDebug[] = judged.map((item) => ({
@@ -776,26 +745,13 @@ async function selectRoleBasedRecommendation(
     });
   }
 
-  const writeUp = (item: Stage2Judged) =>
-    recommendationFor(
-      {
-        candidate: item.survivor.candidate,
-        score: item.score,
-        relationScore: item.thesisTermMatches,
-        teachingScore: item.teachingSignalCount,
-        avoidPenalty: 0,
-        reasons: [`the fetched article ${item.reason}`, item.survivor.teachingFit.reason]
-      },
-      item.whyWorthYourTime,
-      item.readerTakeaway
-    );
-  const recommendation = writeUp(best);
+  const recommendation = recommendationFor(best);
   const whyItWon = `${best.survivor.candidate.title} became Recommended Reading because its fetched article body ${best.reason} — the strongest thesis-connected teaching artifact after Stage 2.`;
 
   // Written up now, at negligible cost (no extra fetch — the body is already
   // in memory), so that when the issue already shows the winner, digestService.ts
   // can promote the next one without re-running Stage 2 (PR-30).
-  const [runnerUpRecommendation = null, ...laterRecommendations] = judged.slice(1).map(writeUp);
+  const [runnerUpRecommendation = null, ...laterRecommendations] = judged.slice(1).map(recommendationFor);
 
   return baseLearningDebug({
     recommendation,
@@ -838,178 +794,56 @@ function estimateMinutes(candidate: CandidateResource, format: string): number {
   return Math.max(6, Math.min(20, Math.ceil(textLength / 140) + 5));
 }
 
-function scoreCandidate(candidate: CandidateResource, thesisTerms: Set<string>): ScoredLearningCandidate {
-  const text = textForCandidate(candidate);
-  const reasons: string[] = [];
-  const relationScore = Math.min(20, countMatchingTerms(text, thesisTerms) * 4);
-  const teachingScore = Math.round(candidate.readerValue * 0.35 + candidate.learningValue * 0.45);
-  let categoryScore = 0;
-  let avoidPenalty = 0;
+// Phrases that would fit any article, so they give no reason to read this one.
+// The first four are from the openers this module used to put before a sentence
+// lifted from the page.
+const stockPhrases = [
+  "worth your time",
+  "not just the claim",
+  "not just the concept",
+  "see it differently",
+  "find value",
+  "valuable insight",
+  "must-read",
+  "must read"
+];
+const copiedRunWords = 8;
+const minNoteWords = 6;
 
-  if (preferredCategories.has(candidate.sourceCategory)) {
-    categoryScore += 18;
-    reasons.push(`${candidate.sourceCategory} source is better suited to teaching than proving`);
-  } else if (candidate.sourceCategory === "Official") {
-    categoryScore += 2;
-    reasons.push("official source is useful evidence but weaker as a learning artifact");
-  } else if (candidate.sourceCategory === "Research") {
-    categoryScore -= 14;
-    reasons.push("research source is stronger for trend detection than designer learning");
-  } else if (candidate.sourceCategory === "Social") {
-    categoryScore -= 18;
-    reasons.push("social source is too thin for a learning recommendation");
-  }
+const wordsOf = (text: string) =>
+  cleanText(text).toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}]+(?:'\p{L}+)?/gu) ?? [];
 
-  if (hasAny(text, teachingTerms)) {
-    categoryScore += 14;
-    reasons.push("contains teaching cues such as examples, guide, talk, or walkthrough");
-  }
-
-  if (hasAny(text, avoidedTerms)) {
-    avoidPenalty += 26;
-    reasons.push("release-note, RFC, API, or reference format is avoided unless no teaching artifact exists");
-  }
-
-  if (relationScore > 0) {
-    reasons.push("shares language with this week's thesis");
-  }
-
-  return {
-    candidate,
-    score: teachingScore + categoryScore + relationScore - avoidPenalty,
-    relationScore,
-    teachingScore,
-    avoidPenalty,
-    reasons
-  };
-}
-
-// A sentence opening with a bare conversational reply ("Not really, but...",
-// "Sort of, but...") is answering a rhetorical question the article posed in
-// the PREVIOUS sentence. Lifted out on its own and glued onto our opener, the
-// reply reads as a non sequitur (PR-22: "...not just the concept: not
-// really, but learning how to..." — matched on "how to" appearing later in
-// the sentence, with no regard for the dangling reply it was attached to).
-const danglingReplyOpener = /^(not really|not exactly|not quite|sort of|kind of|somewhat|yes|no|sure|well|actually|honestly|frankly|maybe|perhaps|true)\s*,/i;
-
-// The naive sentence split below treats "1." in a numbered list ("...five
-// archetypes: 1. First archetype...") as a sentence end, since it's a period
-// followed by whitespace. That leaves a fragment ending in a colon and a bare
-// list marker with no content — "...I see what I think is five archetypes:
-// 1." — which is not a complete thought (PR-22, found verifying the fix
-// above: rejecting the dangling-reply sentence surfaced this as the next
-// candidate).
-const danglingListMarkerEnding = /:\s*\d{1,2}\.\s*$/;
-
-// Candidate sentences for both writers below: real prose from the fetched
-// body, never a title/snippet/genre label, filtered so nothing short/thin,
-// carrying machinery vocabulary, opening as a reply to unseen context, or
-// ending as a truncated list marker can be selected.
-function qualifyingBodySentences(body: string): string[] {
-  return cleanText(body)
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => {
-      const wordCount = sentence.split(/\s+/).filter(Boolean).length;
-      return (
-        wordCount >= 8 &&
-        sentence.length <= 240 &&
-        machineryTermsIn(sentence).length === 0 &&
-        !danglingReplyOpener.test(sentence) &&
-        !danglingListMarkerEnding.test(sentence)
-      );
-    });
-}
-
-function firstMatch(sentences: string[], signals: string[], maxLength: number, exclude?: string): string | null {
-  for (const sentence of sentences) {
-    if (sentence === exclude || sentence.length > maxLength) continue;
-    const lower = sentence.toLowerCase();
-    if (signals.some((signal) => lower.includes(signal))) return sentence;
+// Why a reader-facing note cannot be printed, or null when it can. The note is
+// model text about a third-party page, so nothing is patched: it passes as
+// written or the article is not recommended.
+export function readingNoteProblem(note: string, pageText: string, names: readonly string[] = []): string | null {
+  const words = wordsOf(note);
+  if (words.length === 0) return "is missing";
+  if (words.length < minNoteWords) return "is too short to say anything";
+  if (machineryTermsIn(note).length > 0) return "uses internal vocabulary";
+  if (foreignWordsIn(note, names).length > 0) return "is not in English";
+  if (/https?:|www\./i.test(note)) return "contains a link";
+  const lower = note.toLowerCase();
+  if (stockPhrases.some((phrase) => lower.includes(phrase))) return "is a stock phrase";
+  const page = ` ${wordsOf(pageText).join(" ")} `;
+  for (let start = 0; start + copiedRunWords <= words.length; start += 1) {
+    if (page.includes(` ${words.slice(start, start + copiedRunWords).join(" ")} `)) return "is copied from the page";
   }
   return null;
 }
 
-// Sentences that demonstrate something concrete (a worked example, an actual
-// mechanism) rather than merely stating a topic. Deliberately a different set
-// from concreteValueSignals's counterpart below (takeawaySignals) so
-// whyWorthYourTime and readerTakeaway draw from different parts of the body
-// instead of repeating each other.
-const concreteValueSignals = [
-  "for example",
-  "for instance",
-  "case study",
-  "imagine",
-  "consider",
-  "how to",
-  "here's how",
-  "here is how",
-  "step ",
-  "first,",
-  "next,",
-  "walkthrough",
-  "walk through",
-  "let's"
-];
-
-// Sentences that state a distillable lesson or principle, used for
-// readerTakeaway (see concreteValueSignals above).
-const takeawaySignals = ["the key idea", "the takeaway", "lesson", "principle", "rule of thumb", "in practice"];
-
-// Writes the reader-facing "why this is worth your time" line as a judgment
-// about the artifact's value — why a senior Design Systems practitioner would
-// be better at their job for reading THIS piece — not a restatement of what
-// the piece is about (that was the PR-20 bug: this used to be the article's
-// own opening sentences, an excerpt/description, not a judgment). Grounded in
-// a body sentence that demonstrates something concrete, so the judgment is
-// specific to this artifact rather than a template. Returns the raw sentence
-// alongside the composed text so writeReaderTakeaway can exclude it. Omitted
-// (both empty), never templated, when the body has no qualifying sentence.
-function writeWhyWorthYourTime(body: string): { text: string; evidence: string | null } {
-  // Longest opener is 83 chars ("...real example, not just the claim: ");
-  // emailTemplate.ts's whyRecommended render budget is 220, so 130 leaves
-  // margin rather than the ~27 chars an earlier, more conservative cap left
-  // unused (and rejected real matches at 111 and 125 chars).
-  const evidence = firstMatch(qualifyingBodySentences(body), concreteValueSignals, 130);
-  if (!evidence) return { text: "", evidence: null };
-
-  const opener = /for example|for instance|case study|imagine|consider/.test(evidence.toLowerCase())
-    ? "Worth your time because it grounds the idea in a real example, not just the claim"
-    : "Worth your time because it shows the actual mechanics, not just the concept";
-  return { text: `${opener}: ${lowercaseFirst(evidence)}`, evidence };
-}
-
-// Writes what THIS specific artifact leaves the reader able to do or see
-// differently, grounded in a body sentence that states a lesson or principle
-// — excluding whatever raw sentence writeWhyWorthYourTime already used, so
-// the two fields never repeat each other. Omitted (never a fixed template —
-// that was the PR-20 bug: this used to be the same sentence every issue, for
-// weeks) when the body has no qualifying sentence.
-function writeReaderTakeaway(body: string, alreadyUsedSentence: string | null): string {
-  // Opener is 41 chars; emailTemplate.ts's readerGain render budget is 190,
-  // so 145 leaves ~4 chars of margin rather than the ~29 an earlier, more
-  // conservative cap left unused (and rejected a real 133-char match).
-  const evidence = firstMatch(qualifyingBodySentences(body), takeawaySignals, 145, alreadyUsedSentence ?? undefined);
-  if (!evidence) return "";
-  return `After this, you'll see it differently: ${lowercaseFirst(evidence)}`;
-}
-
-function recommendationFor(
-  scored: ScoredLearningCandidate,
-  whyWorthYourTime: string,
-  readerTakeaway: string
-): LearningRecommendation {
-  const format = formatFor(scored.candidate);
+function recommendationFor({ survivor: { candidate }, score, whyRead, readerGain }: Stage2Judged): LearningRecommendation {
+  const format = formatFor(candidate);
   return {
-    title: scored.candidate.title,
-    url: scored.candidate.url,
-    author: scored.candidate.source,
-    source: scored.candidate.source,
+    title: candidate.title,
+    url: candidate.url,
+    author: candidate.source,
+    source: candidate.source,
     format,
-    estimatedMinutes: estimateMinutes(scored.candidate, format),
-    readerGain: readerTakeaway,
-    whyRecommended: whyWorthYourTime,
-    confidence: Math.max(0.5, Math.min(0.95, Math.round((scored.score / 100) * 100) / 100))
+    estimatedMinutes: estimateMinutes(candidate, format),
+    readerGain,
+    whyRecommended: whyRead,
+    confidence: Math.max(0.5, Math.min(0.95, Math.round((score / 100) * 100) / 100))
   };
 }
 
@@ -1030,52 +864,6 @@ export async function selectLearningRecommendation(
   const roleBasedRecommendation = await selectRoleBasedRecommendation(input, options);
   if (roleBasedRecommendation) return roleBasedRecommendation;
 
-  const qualified = uniqueQualifiedResources(input.qualifiedResources);
-  if (qualified.length === 0) {
-    return emptyLearningRecommendation();
-  }
-
-  const thesisTerms = relationTerms(input);
-  const scored = qualified.map((candidate) => scoreCandidate(candidate, thesisTerms)).sort((a, b) => b.score - a.score);
-  const best = scored[0];
-  const nullReason = "Null was considered because the recommendation should disappear rather than downgrade to mediocre documentation.";
-  const threshold = 72;
-  const bestIsAvoidedOfficial = best.candidate.sourceCategory === "Official" && best.avoidPenalty > 0;
-
-  if (!best || best.score < threshold || bestIsAvoidedOfficial) {
-    return baseLearningDebug({
-      recommendation: null,
-      whyItWon: "",
-      alternativesLost: scored.slice(0, 5).map((item) => ({
-        title: item.candidate.title,
-        url: item.candidate.url,
-        source: item.candidate.source,
-        sourceCategory: item.candidate.sourceCategory,
-        score: item.score,
-        reason: item.score < threshold ? "Did not clear the teaching threshold." : item.reasons.join("; ")
-      })),
-      nullConsidered: true,
-      nullReason
-    });
-  }
-
-  // Legacy path (no editorial roles, so no Stage 2 body fetch). Without a body
-  // there is nothing to write either field from, so both are honestly omitted
-  // rather than templated.
-  const recommendation = recommendationFor(best, "", "");
-
-  return baseLearningDebug({
-    recommendation,
-    whyItWon: `${best.candidate.title} won because it best balances clarity, learning value, and relationship to the thesis, independent of Evidence selection.`,
-    alternativesLost: scored.slice(1, 6).map((item) => ({
-      title: item.candidate.title,
-      url: item.candidate.url,
-      source: item.candidate.source,
-      sourceCategory: item.candidate.sourceCategory,
-      score: item.score,
-      reason: item.avoidPenalty > 0 ? "Lost because the format is closer to release/reference material than teaching." : item.reasons.join("; ")
-    })),
-    nullConsidered: true,
-    nullReason
-  });
+  if (input.qualifiedResources.length === 0) return emptyLearningRecommendation();
+  return baseLearningDebug({ nullReason: "Recommended Reading needs editorial roles and an article body; without them it is omitted." });
 }

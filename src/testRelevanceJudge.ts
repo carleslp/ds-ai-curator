@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyJudgeVerdicts, buildJudgePrompt, decideByVotes, judgeCandidates, resetJudgePacing, validateVerdict, verifiedExcerpts, type JudgeItem, type JudgeVerdict, type RawJudgeVerdict } from "./relevanceJudge.js";
+import { applyJudgeVerdicts, buildJudgePrompt, decideByVotes, judgeCandidates, RawJudgeVerdictSchema, resetJudgePacing, validateVerdict, verifiedExcerpts, type JudgeItem, type JudgeVerdict, type RawJudgeVerdict } from "./relevanceJudge.js";
 
 const DS_QUOTE = "Our token pipeline publishes component metadata to Storybook.";
 const AI_QUOTE = "An MCP agent reads that metadata before generating React code.";
@@ -138,6 +138,19 @@ assert.equal(v.verdict, "borderline");
 // Validation never promotes, and the reason is bounded.
 assert.equal(validateVerdict(raw(0, { verdict: "reject", dsSubstance: 5, specificity: 5 }), item(0)).verdict, "reject");
 assert.equal(validateVerdict(raw(0, { reason: "x".repeat(500) }), item(0)).reason.length, 160);
+
+// PR-161: the judge also writes the two lines Recommended Reading prints. Without
+// them, or with a malformed one, the verdict stands.
+v = validateVerdict(raw(0, { whyRead: " It names  three checks. ", readerGain: "" }), item(0));
+assert.equal(v.whyRead, "It names three checks.");
+assert.ok(!("readerGain" in v));
+assert.equal(RawJudgeVerdictSchema.parse({ ...raw(0), whyRead: null, readerGain: 5 }).verdict, "keep");
+{
+  const prompt = buildJudgePrompt([item(0)]);
+  assert.ok(prompt.includes("- whyRead:") && prompt.includes("- readerGain:"));
+  assert.ok(prompt.includes("never copy eight or more words in a row"));
+  assert.ok(prompt.indexOf("- verdict:") < prompt.indexOf("- whyRead:"), "the notes come after the verdict, so they cannot influence it");
+}
 
 // --- PR-85: applyJudgeVerdicts ---
 
