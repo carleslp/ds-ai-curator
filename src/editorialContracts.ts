@@ -392,6 +392,30 @@ function supportingSignalsSurfaceTension(signals: string[]): boolean {
   return /\b(tension|counter|however|but|complicate|complicates|although|despite|unless|risk|breaks)\b/i.test(signals.join(" "));
 }
 
+// "accessibility and accessibility logic", "tokens tokens". Fixed idioms such as
+// "more and more" are not mistakes.
+const repeatedWordPattern = /(?<![\w-])([a-z][a-z-]{3,}),?\s+(?:(?:and|or|the|and the|or the)\s+)?\1(?![\w-])/gi;
+const repeatedWordIdioms = new Set(["again", "more", "less", "over"]);
+
+// Style slips worth seeing in debug output (PR-75). Warning only: a hit never
+// fails a section and never changes its text. Exact titles are ignored because
+// they must be copied as published.
+export function styleWarningsFor(value: string, titles: readonly string[] = []): string[] {
+  const text = titles.filter(Boolean).reduce((rest, title) => rest.split(title).join(" | "), value);
+  const warnings: string[] = [];
+
+  for (const match of text.matchAll(repeatedWordPattern)) {
+    const word = match[1].toLowerCase();
+    if (!stopWords.has(word) && !repeatedWordIdioms.has(word)) warnings.push(`repeats "${word}" ("${match[0]}")`);
+  }
+  for (const word of unsupportedIntensifiers) {
+    if (new RegExp(`\\b${word}\\b`, "i").test(text)) warnings.push(`uses the intensifier "${word}"`);
+  }
+  if (new RegExp(`\\b${spelledOutAi.replace(" ", "\\s+")}\\b`, "i").test(text)) warnings.push(`spells out "${spelledOutAi}"`);
+
+  return [...new Set(warnings)];
+}
+
 export function validateSectionContracts(digest: Digest, leadSignal: CandidateSignal | null): SectionContractsDebug {
   const hadContradictingEvidence = Boolean(leadSignal?.evidence.some((item) => item.stance === "contradicts"));
   const surfacedTension = supportingSignalsSurfaceTension(digest.supportingSignals);
@@ -563,6 +587,11 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
         ? "Supporting Signals should surface a real counter-current because contradicting material exists."
         : "Supporting Signals appears to invent tension even though no contradicting material exists."
     );
+  }
+
+  const titles = [digest.editorsPick, ...digest.resources].flatMap((resource) => (resource ? [resource.title, resource.editorialTitle ?? ""] : []));
+  for (const [sectionName, { evaluatedText }] of Object.entries(sectionContracts)) {
+    sectionContractWarnings.push(...styleWarningsFor(evaluatedText, titles).map((warning) => `${sectionName} ${warning}.`));
   }
 
   // PR-23, measurement only — see the comment on redundancyEnforcementLog.

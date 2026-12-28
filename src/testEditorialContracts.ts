@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { validateSectionContracts } from "./editorialContracts.js";
+import { styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
@@ -124,5 +124,48 @@ const stillViolating = validateSectionContracts({ ...contractCleanDigest, theSig
 assert.equal(stillViolating.sectionContracts.theSignal.machineryLeakPass, false);
 assert.equal(stillViolating.sectionContracts.theSignal.ownershipPresencePass, false);
 assert.equal(stillViolating.sectionContractViolations.length, 2);
+
+// PR-75: style slips are recorded as warnings and change nothing else. The
+// first two strings are from the live run that prompted this.
+const liveSignal =
+  "When artificial intelligence tools derive missing component states and build code directly from Figma and tokens, " +
+  "unwritten product rules and hidden assumptions instantly create broken implementations across Storybook and production apps.";
+const liveSupporting =
+  "Product knowledge bases must replace tribal lore so automated agents can validate accessibility and accessibility logic reliably.";
+assert.deepEqual(styleWarningsFor(liveSignal), ['uses the intensifier "instantly"', 'spells out "artificial intelligence"']);
+assert.deepEqual(styleWarningsFor(liveSupporting), ['repeats "accessibility" ("accessibility and accessibility")']);
+
+assert.equal(styleWarningsFor("Tokens tokens drift.").length, 1, "A directly repeated word should warn, in any capitalisation.");
+for (const word of unsupportedIntensifiers) {
+  assert.deepEqual(styleWarningsFor(`This ${word.toUpperCase()} holds.`), [`uses the intensifier "${word}"`]);
+}
+for (const fine of [
+  "Token names carry intent, and AI tools read them.",
+  "More and more teams lint tokens.",
+  "Reviews check accessibility. Accessibility gaps surface late.",
+  "Component and component-level rules differ.",
+  "Teams have nevertheless moved on."
+]) {
+  assert.deepEqual(styleWarningsFor(fine), [], `Should not warn: ${fine}`);
+}
+const quotedTitle = "Artificial Intelligence Never Sleeps";
+assert.deepEqual(styleWarningsFor(`${quotedTitle} ties tokens to review.`, [quotedTitle]), [], "Exact titles are exempt.");
+
+const styleDigest: Digest = { ...contractCleanDigest, theSignal: liveSignal, supportingSignals: [liveSupporting] };
+const styleInput = structuredClone(styleDigest);
+const styleResult = validateSectionContracts(styleDigest, null);
+assert.deepEqual(styleResult.sectionContractViolations, [], "Style slips must not be violations.");
+assert.ok(styleResult.sectionContractWarnings.includes('theSignal uses the intensifier "instantly".'));
+assert.ok(styleResult.sectionContractWarnings.includes('theSignal spells out "artificial intelligence".'));
+assert.ok(styleResult.sectionContractWarnings.some((warning) => warning.startsWith('supportingSignals repeats "accessibility"')));
+assert.deepEqual(styleDigest, styleInput, "The check must not alter the digest.");
+
+const styleLayered = applyEditorialWritingLayer(
+  styleDigest,
+  buildEditorialContexts({ leadSignal: null, editorsPick: styleDigest.editorsPick, resources: styleDigest.resources }),
+  null
+);
+assert.deepEqual(styleLayered.editorialWritingLayer.templatedSections, [], "Style slips must not template any section.");
+assert.equal(styleLayered.digest.theSignal, liveSignal);
 
 console.log("Editorial contracts test passed.");
