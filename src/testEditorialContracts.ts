@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
+import { buildEditorialBrief } from "./editorialBrief.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
+import { emptyNarrativeExtraction } from "./narrativeExtraction.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
 import type { Digest, Resource } from "./emailTemplate.js";
 
@@ -167,5 +169,20 @@ const styleLayered = applyEditorialWritingLayer(
 );
 assert.deepEqual(styleLayered.editorialWritingLayer.templatedSections, [], "Style slips must not template any section.");
 assert.equal(styleLayered.digest.theSignal, liveSignal);
+
+// PR-134: "start with one high-use component and start with the workflow rule",
+// as published on 2026-12-28. The other takeaway is unchanged.
+const experimentFor = (readerTakeaway: string) =>
+  buildEditorialBrief({
+    narrativeFrame: { ...emptyNarrativeExtraction(), headline: "H", narrativeThesis: "T", newReality: "The system now has to carry enough context.", readerTakeaway },
+    evidenceReasoning: { entries: [], keptCount: 0, discardedCount: 0, reasoning: [] },
+    representativeLeadEvidence: null,
+    representativeSupportingEvidence: []
+  }).experiment;
+assert.equal(
+  experimentFor("Start with the workflow rule an internal agent should not have to infer."),
+  "Because the system now has to carry enough context, start with one high-use component and write down the workflow rule an internal agent should not have to infer."
+);
+assert.match(experimentFor("Treat system readability as delivery infrastructure."), /component and treat system readability as delivery infrastructure\.$/);
 
 console.log("Editorial contracts test passed.");

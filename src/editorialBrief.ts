@@ -137,8 +137,10 @@ export function buildEditorialBrief(input: EditorialBriefInput): EditorialBrief 
   // all newReality x readerTakeaway pairs is 241 chars. 200 clipped it with an
   // ellipsis on the pairing this template is built around (see PR-19); 250
   // covers the true worst case with margin.
+  // One takeaway opens with "Start with" itself, which would say it twice.
+  const nextStep = lowercaseFirst(takeaway).replace(/^start with\b/, "write down");
   const experiment = compact(
-    `Because ${lowercaseFirst(reason)}, start with one high-use component and ${lowercaseFirst(takeaway)}.`,
+    `Because ${lowercaseFirst(reason)}, start with one high-use component and ${nextStep}.`,
     250
   );
   const discussionQuestions = [
