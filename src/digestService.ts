@@ -69,6 +69,7 @@ import {
   type LearningRecommendation,
   type LearningRecommendationDebug
 } from "./learningRecommendation.js";
+import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
 import { truncateText } from "./textUtils.js";
 import {
   createLedgerPreview,
@@ -207,6 +208,8 @@ export type DailyDigestResult = {
   // visible signal that a run shipped with partial, not fully-live, content.
   resourceRepairs: ResourceFieldRepair[];
   resourceDrops: ResourceDrop[];
+  // Article bodies fetched for the shortlist. Debug-only.
+  bodyFetch: BodyFetchTelemetry;
   thesisEngineEnabled: boolean;
   thesisLedgerEnabled: boolean;
   thesisLedgerEntryCount: number;
@@ -1106,6 +1109,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
   let synthesisMode: SynthesisMode = usableProviderCount > 0 ? "live" : "candidateFallback";
   let resourceRepairs: ResourceFieldRepair[] = [];
   let resourceDrops: ResourceDrop[] = [];
+  let bodyFetch: BodyFetchTelemetry = emptyBodyFetchTelemetry();
   const synthesisDebug = (
     degraded: boolean,
     degradedReason = "",
@@ -1123,6 +1127,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     | "fallbackSectionsApplied"
     | "resourceRepairs"
     | "resourceDrops"
+    | "bodyFetch"
   > => ({
     usableProviderCount,
     providerWarning,
@@ -1134,7 +1139,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     degradedReason,
     fallbackSectionsApplied,
     resourceRepairs,
-    resourceDrops
+    resourceDrops,
+    bodyFetch
   });
 
   console.log(`Provider config: OPENAI_API_KEY exists? ${hasOpenAIKey}`);
@@ -1162,6 +1168,9 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     console.log(
       `Step 3b: Editorial Qualification completed (${candidatePool.length} qualified, ${qualificationResult.rejectedCandidates.length} rejected).`
     );
+    const { telemetry } = await loadShortlistBodies(candidatePool);
+    bodyFetch = telemetry;
+    console.log(`Step 3c: Article bodies fetched (${bodyFetch.ok}/${bodyFetch.attempted}, ${bodyFetch.durationMs} ms).`);
     console.log("Step 4: Topic classification and editorial scoring started.");
     if (thesisEngineEnabled) {
       const thesisResult = selectEditorialThesis(candidatePool);

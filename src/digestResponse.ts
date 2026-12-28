@@ -86,6 +86,7 @@ export function buildDebugResponse(result: DailyDigestResult) {
     redundancyEnforcementLog: result.redundancyEnforcementLog,
     resourceRepairs: result.resourceRepairs,
     resourceDrops: result.resourceDrops,
+    bodyFetch: result.bodyFetch,
     editorialWritingLayer: result.editorialWritingLayer,
     resourceCardIntegrity: result.resourceCardIntegrity,
     supportingResourceRanking: result.supportingResourceRanking,

@@ -22,6 +22,7 @@
     "test:prompt": "npm run build && node dist/src/testPrompt.js",
     "test:body": "npm run build && node dist/src/testArticleBody.js",
     "test:judge": "npm run build && node dist/src/testRelevanceJudge.js",
+    "test:wiring": "npm run build && node dist/src/testJudgeWiring.js",
     "start": "node dist/src/server.js",
     "start:server": "node dist/src/server.js"
   },
