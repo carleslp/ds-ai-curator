@@ -134,4 +134,35 @@ const tokenGovernance = collected({ title: "Design token governance with agents"
 assert.ok(classifyCandidateTopics(tokenGovernance).designSystemTopics.includes("Design Tokens"));
 assert.equal(evaluateEditorialQualification(tokenGovernance).qualificationDecision, "qualified");
 
+// PR-93G: keyword density must not fill the shortlist ahead of recent items.
+const denseSnippet =
+  "Design systems, component library, design tokens, Storybook and Figma guide: governance, accessibility, documentation, docs, workflow, testing, migration, API, tokens, React, code, schema, metadata, architecture, examples, checklist and case study.";
+const oldDenseGuide = { title: "The complete design system guide", snippet: denseSnippet, source: "Medium Design Systems", days: 700, sourceScore: 5 };
+const freshOnTopic = { title: "What agents read in our design system docs", snippet: "Notes from two weeks of logs.", source: "Brad Frost", days: 2 };
+assert.deepEqual(
+  finalizeCandidates([raw(oldDenseGuide), raw(freshOnTopic)], { allowDateless: true }).candidates.map((item) => item.title),
+  [freshOnTopic.title, oldDenseGuide.title],
+  "A 2-day-old on-topic item outranks a 700-day-old keyword-dense guide."
+);
+
+const denseArchive = Array.from({ length: 48 }, (_, i) =>
+  raw({ ...oldDenseGuide, title: `${["Atlas", "Beacon", "Cedar", "Delta"][i % 4]} ${i} design system guide`, source: `Archive ${Math.floor(i / 4)}` })
+);
+const crowded = finalizeCandidates([...denseArchive, raw(freshOnTopic)], { allowDateless: true }).candidates;
+assert.equal(crowded.length, 30);
+assert.equal(crowded[0].title, freshOnTopic.title, "48 dense old guides cannot push the fresh item out of the 30.");
+
+const oneProlificSource = Array.from({ length: 12 }, (_, i) => raw({ ...freshOnTopic, title: `${i} design system field notes`, days: 1 }));
+assert.equal(
+  finalizeCandidates([...oneProlificSource, ...denseArchive], { allowDateless: true }).candidates.filter((item) => item.source === freshOnTopic.source).length,
+  4,
+  "The per-family cap still applies to fresh items."
+);
+const freshOffTopic = raw({ title: "A quarterly funding round", source: "Vercel", days: 1, sourceScore: 5 });
+assert.equal(
+  finalizeCandidates([freshOffTopic, raw({ ...freshOnTopic, days: 120 })], { allowDateless: true }).candidates[0].title,
+  freshOnTopic.title,
+  "Recency alone does not lift an off-topic item over an on-topic one."
+);
+
 console.log("Relevance gates test passed.");

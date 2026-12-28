@@ -343,6 +343,33 @@ export function calculateRecencyScore(publishedDate: string): number {
   return 1;
 }
 
+// Unknown age: ranked level with items that are three to six months old.
+const datelessShortlistWeight = 12;
+
+function shortlistRecencyWeight(publishedDate: string): number {
+  const published = trustedPublishedTime(publishedDate);
+  if (published === undefined) return datelessShortlistWeight;
+
+  const daysOld = (Date.now() - published) / msPerDay;
+  if (daysOld <= 7) return 40;
+  if (daysOld <= 30) return 32;
+  if (daysOld <= 90) return 20;
+  if (daysOld <= 180) return 12;
+  if (daysOld <= 365) return 6;
+  return 0;
+}
+
+// Decides which items fill the shortlist. Being on topic counts once, however
+// many listed words the text repeats: the 1-5 scores grow with keyword density,
+// so sorting on them let long old guides crowd out this week's items. Those
+// scores are still reported and used downstream.
+export function shortlistScore(
+  candidate: Pick<CandidateResource, "relevanceScore" | "published_date" | "sourceScore">
+): number {
+  const onTopic = candidate.relevanceScore > 2 ? 50 : 0;
+  return onTopic + shortlistRecencyWeight(candidate.published_date) + candidate.sourceScore * 4;
+}
+
 export function scoreCandidate(candidate: UnscoredCandidateResource): CandidateResource {
   const text = textForScoring(candidate);
   const directDsSignals = [
@@ -887,22 +914,14 @@ export function finalizeCandidates(
 
   const ranked = englishAndRecent
     .map(scoreCandidate)
-    .sort((a, b) => {
-      const audienceDifference = b.readerValue + b.learningValue - (a.readerValue + a.learningValue);
-      const scoreDifference =
-        b.worthYourTimeScore * 20 +
-        b.relevanceScore * 14 +
-        b.sourceScore * 10 +
-        b.recencyScore * 6 +
-        audienceDifference * 0.35 -
-        (a.worthYourTimeScore * 20 + a.relevanceScore * 14 + a.sourceScore * 10 + a.recencyScore * 6);
-
-      if (scoreDifference !== 0) {
-        return scoreDifference;
-      }
-
-      return a.sourceTier - b.sourceTier;
-    });
+    .sort(
+      (a, b) =>
+        shortlistScore(b) - shortlistScore(a) ||
+        // Keyword-based scores only separate items of equal topic, age and source.
+        b.worthYourTimeScore - a.worthYourTimeScore ||
+        a.sourceTier - b.sourceTier ||
+        b.readerValue + b.learningValue - (a.readerValue + a.learningValue)
+    );
   const familyCapped = capPerSourceFamily(ranked);
   const finalized = familyCapped.slice(0, maxCandidates);
 
