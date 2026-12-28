@@ -55,6 +55,7 @@ import {
   rankAndSummarizeWithGemini,
   rankAndSummarizeWithOpenAI,
   type ProviderName,
+  rankAndSummarizeWithGroq,
   type ResourceDrop,
   type ResourceFieldRepair,
   type SchemaValidationFailureDetail
@@ -70,6 +71,7 @@ import {
   type LearningRecommendation,
   type LearningRecommendationDebug
 } from "./learningRecommendation.js";
+import { groqApiKey } from "./groqConfig.js";
 import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, toJudgeItem, type JudgeDebug } from "./relevanceJudge.js";
 import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
 import { truncateText } from "./textUtils.js";
@@ -105,6 +107,7 @@ import {
 type DigestMode =
   | "liveOpenAI"
   | "liveGemini"
+  | "liveGroq"
   | "candidateFallback"
   | "candidateFallbackEmptySelection"
   | "cachedDigest"
@@ -1084,6 +1087,31 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
     }
   }
 
+  // Groq is a failover only: reached solely because every primary provider
+  // configured above has failed (the no-primary case threw earlier).
+  if (groqApiKey()) {
+    try {
+      console.log("Falling back to failover provider: Groq.");
+      const result = await rankAndSummarizeWithGroq(filteredCandidates, articleRead);
+      providerAttempts.push({ provider: "groq", status: "success" });
+      return {
+        digest: result.digest,
+        provider: "groq",
+        providerAttempts,
+        providerFailures,
+        synthesisMode: "providerFallback",
+        resourceRepairs: result.resourceRepairs,
+        resourceDrops: result.resourceDrops
+      };
+    } catch (error) {
+      lastError = error;
+      const message = getErrorMessage(error);
+      console.error(`Groq ranking failed: ${message}`);
+      providerAttempts.push({ provider: "groq", status: "failed", error: message });
+      providerFailures.push({ provider: "groq", error: message, ...schemaValidationDetailFrom(error) });
+    }
+  }
+
   const providerError = new Error(
     `All configured LLM providers failed. Last error: ${getErrorMessage(lastError)}`
   ) as Error & {
@@ -1519,7 +1547,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
 
       return {
         digest: editorialDigest,
-        mode: ranked.provider === "openAI" ? "liveOpenAI" : "liveGemini",
+        mode: ranked.provider === "openAI" ? "liveOpenAI" : ranked.provider === "groq" ? "liveGroq" : "liveGemini",
         hasOpenAIKey,
         hasGeminiKey,
         ...synthesisDebug(

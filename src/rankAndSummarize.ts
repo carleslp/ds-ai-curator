@@ -5,9 +5,10 @@ import { withEditorialSections } from "./editorial.js";
 import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
+import { groqApiKey, groqEndpoint, groqModel } from "./groqConfig.js";
 import { cleanText } from "./textUtils.js";
 
-export type ProviderName = "openAI" | "gemini";
+export type ProviderName = "openAI" | "gemini" | "groq";
 
 // Gemini's responseSchema (PR-18) has no maxLength support and this PR does
 // not touch it, so these caps are enforced only through the prompt's stated
@@ -1038,6 +1039,91 @@ export async function rankAndSummarizeWithGemini(
   }
 
   const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(text), "gemini");
+  assertSelectedFromCandidates(rankedDigest.resources, candidates);
+  return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
+}
+
+// Groq (OpenAI-compatible chat completions). The key travels only in the
+// Authorization header. Anything that can reach an error message is redacted:
+// the exact key, Bearer tokens and anything shaped like a Groq key.
+export function redactGroqSecrets(text: string, apiKey?: string): string {
+  return redactApiKey(text, apiKey)
+    .replace(/Bearer\s+[^\s"',]+/gi, "Bearer [REDACTED]")
+    .replace(/gsk_[A-Za-z0-9_-]+/g, "[REDACTED]");
+}
+
+// Returns the raw JSON text of the first choice. Same timeout and single-retry
+// policy as Gemini (fetchWithSingleRetry). Throws on any failure; never patches.
+export async function callGroqJson(
+  messages: { role: "system" | "user"; content: string }[],
+  options: { apiKey: string; signal?: AbortSignal; temperature?: number }
+): Promise<string> {
+  const { apiKey } = options;
+  let fetched: { response: Response; retried: boolean };
+  try {
+    fetched = await fetchWithSingleRetry(
+      groqEndpoint,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: groqModel(),
+          messages,
+          response_format: { type: "json_object" },
+          ...(options.temperature !== undefined ? { temperature: options.temperature } : {})
+        })
+      },
+      { signal: options.signal }
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Groq request failed before a response: ${redactGroqSecrets(reason, apiKey)}`);
+  }
+  const { response, retried } = fetched;
+  if (!response.ok) {
+    const body = redactGroqSecrets(await response.text(), apiKey).slice(0, 300);
+    throw new Error(`Groq request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body}`);
+  }
+  const payload = await response.json();
+  const choice = payload.choices?.[0];
+  const text = choice?.message?.content;
+  if (typeof text !== "string" || !text) {
+    throw new Error("Groq response did not include text.");
+  }
+  if (choice.finish_reason === "length") {
+    throw new Error("Groq response was cut off before the JSON was complete.");
+  }
+  return text;
+}
+
+export async function rankAndSummarizeWithGroq(
+  candidates: CandidateResource[],
+  articleRead?: ReadonlySet<string>
+): Promise<RankAndSummarizeResult> {
+  const apiKey = groqApiKey();
+  if (!apiKey) {
+    throw new Error("Missing GROQ_API_KEY environment variable.");
+  }
+  // json_object mode has no schema parameter, so the schema goes in a system
+  // message. The user message is the same prompt every other provider gets.
+  const text = await callGroqJson(
+    [
+      {
+        role: "system",
+        content: `Reply with one JSON object that matches this JSON Schema exactly, and nothing else:\n${JSON.stringify(jsonSchema())}`
+      },
+      { role: "user", content: buildPrompt(candidates, articleRead) }
+    ],
+    { apiKey }
+  );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // The parser's message can quote model text; keep it out of telemetry.
+    throw new Error("Groq response was not valid JSON.");
+  }
+  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(parsed, "groq");
   assertSelectedFromCandidates(rankedDigest.resources, candidates);
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }

@@ -30,6 +30,7 @@ jobs:
       - run: npm run test:judge
       - run: npm run test:wiring
       - run: npm run test:live
+      - run: npm run test:groq
       - run: npm run test:gates
       # Deliberately NOT run in CI:
       #   test:email    - needs network access
