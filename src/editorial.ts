@@ -438,8 +438,8 @@ function buildSignal(
 ): string {
   if (!context.claim || context.claim === "No strong DS x AI signal cleared the bar today.") {
     return contractMode
-      ? "No strong shift cleared the bar today. The useful takeaway is restraint: weak AI commentary creates false urgency when it never touches Figma libraries, Storybook metadata, React implementation, governance, documentation, accessibility, or agent-readable QA."
-      : "No strong signal cleared the bar today. The sources leaned either generic, introductory, or disconnected from mature Design System work. That is worth saying plainly: weak AI content creates false urgency, especially when it never touches Figma libraries, Storybook evidence, React implementation, governance, documentation, accessibility, or agent-readable QA. The useful move is to protect attention and inspect our own readiness. Pick one high-traffic component and ask whether an internal Design System Agent could understand its variants, token intent, accessibility states, Storybook examples, Azure DevOps links, and review rules without asking a human to interpret the gaps.";
+      ? "No strong shift cleared the bar today. The useful takeaway is restraint: weak AI commentary creates false urgency when it never touches how a team's components are built, documented or reviewed."
+      : "No strong signal cleared the bar today. The sources leaned generic, introductory, or disconnected from mature Design System work, and weak AI content creates false urgency when it never reaches how a team's components are built, documented or reviewed.";
   }
 
   const themePhrase = context.themeAnchor || "Documentation + Internal Design System Agent";
@@ -522,7 +522,7 @@ function buildSupportingSignals(
     return [
       "Most available items were too broad for a mature Design System team.",
       "The practical gap is still internal: component knowledge needs to be readable by people and agents.",
-      contractMode ? "Attention should stay on practical signals, not AI commentary." : "Attention should stay on evidence, not AI commentary."
+      "Attention should stay on practical signals, not AI commentary."
     ];
   }
 
@@ -559,7 +559,7 @@ function buildSuggestedExperiment(
   brief?: EditorialBrief
 ): string {
   if (!context.opportunityMove) {
-    return "In 30 minutes, audit one high-use component and add a checklist of what an internal Design System Agent and Internal QA Agent would need: Figma variant intent, Storybook examples, React/React Native props, accessibility states, Azure DevOps link, and governance rule.";
+    return "Because an internal agent can only follow what a system writes down, start with one high-use component and, in 30 minutes, list the variant intent, examples, accessibility states and review rule that agent would need.";
   }
 
   const experiment = contractMode
@@ -571,7 +571,7 @@ function buildSuggestedExperiment(
         narrative?.readerTakeaway || "capture one gap an internal agent should not have to infer",
         95
       )}.`
-    : `In 30 minutes, use this move on ${context.targetSurface}: ${truncateText(
+    : `In 30 minutes, use this move on ${context.targetSurface}, because an internal agent cannot follow what a system leaves unwritten: ${truncateText(
         context.opportunityMove,
         150
       )} Start with ${context.preconditions[0] ?? "one high-use component"} and capture one gap an internal agent should not have to infer.`;
@@ -582,7 +582,7 @@ function buildTeamQuestions(context: ImpactContext, contractMode: boolean, narra
   if (!context.claim) {
     return [
       "Which Figma library component would expose the biggest gap if an internal Design System Agent tried to explain it today?",
-      "Where do Storybook, React or React Native, Azure DevOps, and documentation disagree about ownership or expected behavior?",
+      "Where do our component code, documentation and ownership records disagree about expected behavior?",
       "Which governance or accessibility rule should the Internal QA Agent check before any AI-assisted component change moves forward?"
     ];
   }
@@ -598,7 +598,7 @@ function buildTeamQuestions(context: ImpactContext, contractMode: boolean, narra
     "Which governance or accessibility check should run before an AI-assisted change ships?"
       ]
     : [
-        "What would need to change in Figma, Storybook, React, or React Native for this signal to become usable in our workflow?",
+        "What would need to change in how we design, document and build components for this signal to become usable in our workflow?",
         "What documentation or Azure DevOps metadata would our internal Design System Agent need before it could act safely?",
         "Which governance, accessibility, or Internal QA Agent check should stay visible before AI-assisted changes ship?"
       ];

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { singleArticleTrendPhrases, styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
+import { createEmergencyFallbackDigest, createEmptySelectionDigest } from "./digestService.js";
+import { machineryTermsIn, singleArticleTrendPhrases, styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
 import { buildEditorialBrief } from "./editorialBrief.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
 import { emptyNarrativeExtraction } from "./narrativeExtraction.js";
+import { withEditorialSections } from "./editorial.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
 import type { Digest, Resource } from "./emailTemplate.js";
 
@@ -218,5 +220,30 @@ assert.equal(
   "Because the system now has to carry enough context, start with one high-use component and write down the workflow rule an internal agent should not have to infer."
 );
 assert.match(experimentFor("Treat system readability as delivery infrastructure."), /component and treat system readability as delivery infrastructure\.$/);
+
+// PR-139: the fixed copy of an issue with nothing to show passes the contracts
+// as they are, in every variant: the emergency issue, the empty-selection issue
+// and the contract-mode sections the brief builds when no thesis exists.
+const noArticles = { date: "2026-12-28", trend_summary: "No strong resources today.", resources: [] };
+const fallbackVariants: [string, Digest][] = [
+  ["emergency fallback", createEmergencyFallbackDigest()],
+  ["empty selection", createEmptySelectionDigest()],
+  ["no thesis, plain sections", withEditorialSections(noArticles)],
+  ["no thesis, contract sections", withEditorialSections(noArticles, buildEditorialContexts({ leadSignal: null, editorsPick: null, resources: [] }))]
+];
+for (const [variant, fallbackDigest] of fallbackVariants) {
+  const { sectionContracts, sectionContractViolations } = validateSectionContracts(fallbackDigest, null);
+  for (const [section, result] of Object.entries(sectionContracts)) {
+    if (section === "editorsPick") continue;
+    assert.deepEqual(
+      [variant, section, result.offendingTerms, result.ownershipChecks.filter((check) => !check.pass).map((check) => check.label), machineryTermsIn(result.evaluatedText)],
+      [variant, section, [], [], []]
+    );
+  }
+  // The one failure left cannot be written away: with no article there is
+  // nothing for the Pick to name. The check stays as it is (DIAGNOSIS-r9.md).
+  assert.deepEqual(sectionContractViolations, ["editorsPick does not satisfy ownership presence checks: Names a concrete artifact (title and source)."], variant);
+  assert.equal(fallbackDigest.editorsPick, null, variant);
+}
 
 console.log("Editorial contracts test passed.");

@@ -378,7 +378,7 @@ export function buildSubject(date: string): string {
   return `DS × AI Curator — ${formatDisplayDate(date) || date}`;
 }
 
-function createEmergencyFallbackDigest(): Digest {
+export function createEmergencyFallbackDigest(): Digest {
   return withEditorialSections({
     date: todayIsoDate(),
     trend_summary: "No source returned a strong enough signal for design-system teams this week, so this issue is intentionally short.",
@@ -386,7 +386,7 @@ function createEmergencyFallbackDigest(): Digest {
   });
 }
 
-function createEmptySelectionDigest(): Digest {
+export function createEmptySelectionDigest(): Digest {
   return withEditorialSections({
     date: todayIsoDate(),
     trend_summary: "No strong resources today. Curated sources were checked, but none passed the mature Design System AI editorial gate.",
