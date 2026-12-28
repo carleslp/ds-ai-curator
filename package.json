@@ -17,6 +17,7 @@
     "test:auth": "npm run build && node dist/src/testAuth.js",
     "test:degraded": "npm run build && node dist/src/testDegradedGate.js",
     "test:carried": "npm run build && node dist/src/testCarriedSections.js",
+    "test:pick": "npm run build && node dist/src/testEditorsPickDedupe.js",
     "test:prompt": "npm run build && node dist/src/testPrompt.js",
     "start": "node dist/src/server.js",
     "start:server": "node dist/src/server.js"

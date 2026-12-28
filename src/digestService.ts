@@ -408,12 +408,18 @@ function repoKeyForResource(resource: { url: string; source: string }): string {
   return sourceFamilyForResource(resource);
 }
 
+function isSameArticle(left: Resource, right: Resource): boolean {
+  return (
+    normalizeUrl(left.url) === normalizeUrl(right.url) ||
+    normalizeTitleForDedupe(left.title) === normalizeTitleForDedupe(right.title)
+  );
+}
+
 function isDuplicateOfEditorsPick(resource: Resource, editorsPick: Resource | null): boolean {
   if (!editorsPick) return false;
 
   return (
-    normalizeUrl(resource.url) === normalizeUrl(editorsPick.url) ||
-    normalizeTitleForDedupe(resource.title) === normalizeTitleForDedupe(editorsPick.title) ||
+    isSameArticle(resource, editorsPick) ||
     sourceFamilyForResource(resource) === sourceFamilyForResource(editorsPick) ||
     repoKeyForResource(resource) === repoKeyForResource(editorsPick)
   );
@@ -796,8 +802,14 @@ function applyRepresentativeRenderingAssembly(
   carried?: CarriedSections
 ): { digest: Digest } & EditorialWritingLayerDebug {
   if (!representativeLeadEvidence) {
+    // THESIS_ENGINE off: the pick was chosen from digest.resources and is still
+    // in it, so the email would show that article twice (PR-68). Only the
+    // article itself goes; others from the same source stay.
+    const { editorsPick } = digest;
     return {
-      digest,
+      digest: editorsPick
+        ? { ...digest, resources: digest.resources.filter((resource) => !isSameArticle(resource, editorsPick)) }
+        : digest,
       ...emptyEditorialWritingLayerDebug()
     };
   }
