@@ -258,7 +258,8 @@ try {
     rejected: 0,
     downgraded: 1,
     quotesVerified: 5,
-    quotesFailed: 1
+    quotesFailed: 1,
+    chunkProviders: ["gemini"]
   });
   assert.equal(calls.length, 1, "up to six items go in one call");
   assert.equal(logged.length, 0);

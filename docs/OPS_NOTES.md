@@ -56,3 +56,34 @@ A redeploy is needed for a changed value to take effect.
 - `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
 - `pipelineCounts.staleDroppedCount`: dated items dropped for being older than `CURATOR_MAX_AGE_DAYS`, including those dated from their own page (`datedFromPageCount` says how many were). Items with no date anywhere are not affected.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.
+
+## Groq failover (optional)
+
+Groq is a failover, never the primary. It is inert unless `GROQ_API_KEY` is set, and it is only tried after every primary provider that is configured has failed. With only `GROQ_API_KEY` set, nothing is called.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `GROQ_API_KEY` | Enables the failover. Sent only in the `Authorization` header. | unset (no Groq calls) |
+| `GROQ_MODEL` | Groq model id | `llama-3.3-70b-versatile` |
+| `FORCE_GEMINI_FAIL` | `1` makes every Gemini call fail before a request is sent. Ignored when `NODE_ENV=production`. | unset |
+| `ALLOW_FORCE_GEMINI_FAIL` | `1` lets `FORCE_GEMINI_FAIL` work under `NODE_ENV=production`. Do not set it on a deployment. | unset |
+
+Order for ranking: OpenAI (if its key is set), Gemini, then Groq. For the relevance judge: Gemini, then Groq, per chunk. Same prompt, same timeout and single retry, same validation. A Groq answer that is not valid JSON, is cut off, or fails the schema is rejected, not repaired. Quote verification and the design-system anchor apply to Groq verdicts unchanged.
+
+What you will see in `/api/debug-digest` after a ranking failover: `providerUsed: "groq"`, `mode: "liveGroq"`, `synthesisMode: "providerFallback"`, `providerAttempts` with the failed attempts first and `groq: success` last, and the failed providers in `providerFailures`. `degraded` follows the existing rule (a clean answer from a later provider is not degraded; repairs and omissions still are), so check `synthesisMode`, not `degraded`, to see that a failover happened. If Groq fails too, the run falls back as before, with `degraded: true` and every failure listed. For the judge, `judge.telemetry.chunkProviders` lists the provider per chunk (`null` = failed everywhere) and `groqModel` appears when Groq judged any chunk.
+
+### Prove it on your machine
+
+1. `npm run build`
+2. `GEMINI_API_KEY=... GROQ_API_KEY=... node scripts/force_failover.mjs` (unset `OPENAI_API_KEY` if you have it, or OpenAI answers first).
+3. Read the report. It exits 0 only if ranking went Gemini failed, Groq answered, and every judge chunk was judged by Groq. It makes real requests to feeds, article pages and Groq, and sends no email.
+
+The same effect on a normal run: `FORCE_GEMINI_FAIL=1 node ...` outside production.
+
+### Free-tier caveats
+
+Groq's free tier was about 30 requests per minute and about 1,000 requests per day when this was written. These numbers change; check console.groq.com for your model. One run uses one ranking call plus one judge call per chunk of up to 6 items, each with a possible single retry. A 429 is retried once, then counts as a failure.
+
+### Quality is UNPROVEN
+
+Groq output quality is **UNPROVEN**. The tests are offline with mocked responses; they show the wiring, not that `llama-3.3-70b-versatile` writes an issue that passes the editorial checks. Treat it as proven only after a real `force_failover.mjs` run where the issue reads correctly, `judge.telemetry.quotesFailed` is 0 or explained, and the carried-section checks (`editorialWritingLayer.carriedSections`) are clean. Until then, a Groq-written issue should be read before it is sent.
