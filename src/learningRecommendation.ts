@@ -291,8 +291,45 @@ function nonTeachingGenre(candidate: CandidateResource): string | null {
     }
   }
 
+  if (isPromotional(candidate.title, candidate.snippet || candidate.cleanSummary)) return promotionalGenre;
+
   return null;
 }
+
+// Only the title and the opening are searched. An essay that mentions a book, a
+// launch or a webinar further down is still an essay.
+const promotionalOpeningChars = 600;
+const promotedThing = "(?:book|e-?book|course|webinar|workshop|masterclass|bootcamp|newsletter|conference|event|podcast|product)";
+const promotionalTitle = new RegExp(
+  [
+    `^(?:new |free |upcoming )*${promotedThing} (?:announcement|launch|release|sale)\\s*(?:[:|–—-]|$)`,
+    "^(?:announcing|now available|pre-?order|save the date|join us)\\b",
+    "^(?:free |live |upcoming |on-demand )*webinar\\s*[:|–—-]",
+    "\\b(?:subscribe to|sign up for) (?:our|my|the) newsletter\\b",
+    "\\b(?:early[- ]bird|black friday|\\d+% off|discount code)\\b"
+  ].join("|"),
+  "i"
+);
+// The publisher speaking about its own offer. A third party's launch, reported
+// in the opening of an essay, does not match.
+const promotionalOpening = new RegExp(
+  [
+    "\\b(?:we|i)(?:'re| are|'m| am| couldn't be| could not be)(?: \\w+)? (?:thrilled|excited|proud|delighted|pleased|happy) to (?:announce|celebrate|launch)\\b",
+    `\\bwe(?:'re| are) launching (?:our|a|the) (?:new |first )?${promotedThing}\\b`,
+    "\\bwe think you'll (?:find value|love|enjoy)\\b",
+    "\\b(?:pre-?order|order|buy|get|grab) your copy\\b",
+    "\\b(?:save|reserve|claim) your (?:seat|spot)\\b",
+    `\\b(?:register|sign up|enrol|enroll)(?: now| today)? for (?:our|my|this) (?:free |live |upcoming |new )*(?:course|webinar|workshop|masterclass|bootcamp)\\b`
+  ].join("|"),
+  "i"
+);
+
+export function isPromotional(title: string, text: string): boolean {
+  const plain = (value: string) => cleanText(value).replace(/[‘’]/g, "'");
+  return promotionalTitle.test(plain(title)) || promotionalOpening.test(plain(text).slice(0, promotionalOpeningChars));
+}
+
+const promotionalGenre = "announcement or promotion (it sells something, not Teaching)";
 
 function hasBeginnerMarker(candidate: CandidateResource): boolean {
   const text = `${candidate.title} ${candidate.url}`.toLowerCase();
@@ -624,6 +661,12 @@ async function stage2BodyJudgment(
         ...survivorRef(survivor),
         reason: "Skipped in Stage 2 because the article body could not be fetched or extracted; Recommended Reading is judged on the body, not the snippet."
       });
+      return;
+    }
+
+    // The feed teaser may leave out what the page opens with.
+    if (isPromotional(survivor.candidate.title, body)) {
+      rejected.push({ ...survivorRef(survivor), reason: `Skipped in Stage 2: ${promotionalGenre}.` });
       return;
     }
 

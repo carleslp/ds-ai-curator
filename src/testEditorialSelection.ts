@@ -341,6 +341,30 @@ for (const [label, result, reason] of [
   assert.equal(result.title, undefined, label);
   assert.match(result.rejected, reason, label);
 }
+// PR-160: an announcement or promotion is not Teaching. The first case is the
+// page recommended in the live runs of 2026-12-28.
+const essayBody = roleFixtureBodies[essayUrl];
+const announcement = "We couldn’t be more thrilled to celebrate the publication of Ben Callahan’s new book, Maturing Design Systems. ";
+for (const [label, result] of [
+  ["by its title", await recommend({ title: "Book Announcement: Maturing Design Systems" })],
+  ["by its teaser", await recommend({ snippet: announcement })],
+  ["by the opening of the page", await recommend({}, announcement + essayBody)],
+  ["webinar", await recommend({ title: "Webinar: design systems and agents" })],
+  ["course sale", await recommend({}, `Register now for our live course. ${essayBody}`)]
+] as const) {
+  assert.equal(result.title, undefined, label);
+  assert.match(result.rejected, /announcement or promotion/, label);
+}
+// An essay that only mentions such things is still an essay.
+for (const [label, result] of [
+  ["promotion after the article", await recommend({}, `${essayBody} We think you’ll find value in our newsletter. Get your copy of the book.`)],
+  ["someone else's launch", await recommend({}, `When Figma was excited to announce its MCP server, we read the changelog. ${essayBody}`)],
+  ["a title about a launch", await recommend({ title: "What our design system launch taught us about webinars" })],
+  ["a title that starts with the word", await recommend({ title: "Product launches need component contracts" })]
+] as const) {
+  assert.ok(result.title, `${label}: ${result.rejected}`);
+}
+
 // PR-159: a Practice-primary essay with a Teaching fit may be Recommended Reading.
 // Practice without a Teaching fit, and Evidence, stay out.
 const withRole = async (primaryRole: "Teaching" | "Practice" | "Evidence", teachingFit: boolean) => {
