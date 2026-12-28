@@ -249,7 +249,7 @@ function renderEditorsPick(editorsPick: Resource | null): string {
                     <table width="100%" cellpadding="0" cellspacing="0" border="0">
                       <tr>
                         <td align="center">
-                          <a href="${safeUrl(editorsPick.url)}" style="display:block;width:220px;border-radius:25px;background-color:${COLOR_ACCENT};margin:24px auto 0;padding:10px 16px;color:${COLOR_WHITE};font-size:0.9em;letter-spacing:0.08em;text-align:center;text-transform:uppercase;text-decoration:none;font-weight:700;${FONT_BODY}">
+                          <a href="${safeUrl(editorsPick.url)}" style="display:block;width:220px;border-radius:25px;background-color:${COLOR_ACCENT};margin:24px auto 0;padding:10px 16px;color:${COLOR_DARK};font-size:0.9em;letter-spacing:0.08em;text-align:center;text-transform:uppercase;text-decoration:none;font-weight:700;${FONT_BODY}">
                             Read the full story →
                           </a>
                         </td>
