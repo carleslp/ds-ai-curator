@@ -3,6 +3,7 @@
     "description": "The 25 candidates that editorial selection rejected in the owner's live run of 2026-12-28 (mode candidateFallback, HTTP 503).",
     "recorded": "Copied from the owner's terminal: title (first 70 characters), everything under `recorded`, and `recordedVerdict`. The paste holds verdicts for the first 11 items only; null means the verdict was not captured, not that there was none.",
     "reconstructed": "`snippet` and the ends of long titles. The live teasers were not captured. Each snippet reuses recorded quotes where there are any and was then adjusted until today's gates reproduced the recorded scores, topic group and rejection. It is scorer input, not the article's words. `source` is inferred the same way. Where `urlKnown` is false the URL is a placeholder.",
+    "corrected": "live-22 was first filed under Sparkbox Foundry with a placeholder URL. That was a guess and it was wrong: the article is by Brad Frost, at the URL below (PR-136).",
     "expected": "Editorial judgement by an AI assistant (Claude) against docs/EDITORIAL_CONSTITUTION.md, mostly from titles. It is not ground truth and needs the owner's review. `ambiguous` marks the items most open to disagreement."
   },
   "items": [
@@ -593,9 +594,9 @@
     {
       "id": "live-22",
       "title": "Putting AI & Design Systems to work",
-      "source": "Sparkbox Foundry",
-      "url": "https://sparkbox.com/foundry/unknown-putting-ai-design-systems-to-work",
-      "urlKnown": false,
+      "source": "Brad Frost",
+      "url": "https://bradfrost.com/blog/post/making-better-products-with-design-systems/",
+      "urlKnown": true,
       "snippet": "A new article.",
       "expected": "keep",
       "ambiguous": false,

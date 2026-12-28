@@ -15,7 +15,12 @@ const live = (id: string) => {
 const checks = live("live-01"); // no AI in the title or teaser
 const styleDictionary = live("live-11");
 const bradFrost = live("live-15");
-const sparkbox = live("live-22");
+// live-22 is Brad Frost's own article (PR-136), so a second source needs an article
+// that is not in the fixture. Made up, with the old teaser; the judge is mocked.
+const sparkbox = {
+  title: "Letting AI & Design Systems share one contract", source: "Sparkbox Foundry",
+  url: "https://sparkbox.com/foundry/letting-ai-design-systems-share-one-contract", snippet: "A new article."
+};
 const github = live("live-24");
 const sidebar = live("live-25");
 const articles = [checks, styleDictionary, bradFrost, sparkbox, github, sidebar];

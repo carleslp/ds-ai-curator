@@ -84,6 +84,13 @@ const report = (label: string, accepted: string[]) => {
   console.log(`${label}: accepted ${accepted.length}, precision ${accepted.length ? `${hits}/${accepted.length}` : "n/a"}, recall ${hits}/${keeps.length}`);
 };
 
+// PR-136: the fixture had this article under Sparkbox Foundry, on a made-up URL.
+const live22 = items.find(({ id }) => id === "live-22")!;
+assert.deepEqual(
+  [live22.title, live22.source, live22.url, live22.urlKnown],
+  ["Putting AI & Design Systems to work", "Brad Frost", "https://bradfrost.com/blog/post/making-better-products-with-design-systems/", true]
+);
+
 // If the judge agrees with our labels on the unrecorded items, five of the
 // seven expected keeps pass and no expected reject does.
 const agreeing = enforced(({ expected }) => expected);
