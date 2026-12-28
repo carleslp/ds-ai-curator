@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { EmptySelectionDebug } from "./emptySelectionGuard.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import type { ShortlistedCandidate } from "./shortlistBodies.js";
-import { fetchWithSingleRetry, redactApiKey } from "./rankAndSummarize.js";
+import { callGroqJson, fetchWithSingleRetry, redactApiKey, redactGroqSecrets } from "./rankAndSummarize.js";
+import { groqApiKey, groqModel } from "./groqConfig.js";
 
 // Content-based relevance judge. Everything it returns is DEBUG-ONLY: verdicts,
 // scores, quotes and reasons are internal vocabulary and must never be rendered
@@ -237,6 +238,8 @@ export const defaultJudgeBudgetMs = 15000;
 const maxBodyChars = 6000;
 const maxFieldChars = 1000;
 
+export type JudgeProvider = "gemini" | "groq";
+
 export type JudgeTelemetry = {
   // partial: some items got no usable verdict (failed chunk, or omitted or
   // invalid in the response) and stay unjudged. skipped: nothing to judge.
@@ -258,6 +261,11 @@ export type JudgeTelemetry = {
   // Non-empty quotes only.
   quotesVerified: number;
   quotesFailed: number;
+  // Which provider produced each chunk's verdicts, in chunk order; null for a
+  // chunk that failed everywhere. "groq" only after Gemini failed that chunk.
+  chunkProviders: (JudgeProvider | null)[];
+  // Set only when at least one chunk was judged by the Groq failover.
+  groqModel?: string;
   failureReason?: string;
   // Same text as failureReason, set when status is "failed".
   reason?: string;
@@ -359,7 +367,7 @@ const responseSchema = {
   }
 };
 
-async function judgeChunk(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<(JudgeVerdict | undefined)[]> {
+async function geminiVerdictText(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<string> {
   const { response, retried } = await fetchWithSingleRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${judgeModel}:generateContent`,
     {
@@ -389,12 +397,38 @@ async function judgeChunk(items: readonly JudgeItem[], apiKey: string, signal: A
   if (!text) {
     throw new Error("response did not include text");
   }
+  return text;
+}
+
+// Same prompt as Gemini. json_object mode must return an object, so the list
+// travels under "verdicts"; the field shapes are checked by the same schema.
+async function groqVerdictText(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<string> {
+  const fields = Object.keys(verdictFields).join(", ");
+  return callGroqJson(
+    [
+      {
+        role: "system",
+        content: `Reply with one JSON object of the form {"verdicts": [...]}, with exactly one entry per item, in order. Each entry has the fields: ${fields}. Nothing else.`
+      },
+      { role: "user", content: buildJudgePrompt(items) }
+    ],
+    { apiKey, signal, temperature: 0 }
+  );
+}
+
+// The same checks for every provider: valid JSON, a list, and each entry
+// through RawJudgeVerdictSchema and validateVerdict (quote verification and
+// the design-system anchor). Nothing is patched; a bad entry gets no verdict.
+function verdictsFromText(text: string, items: readonly JudgeItem[], provider: JudgeProvider): (JudgeVerdict | undefined)[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
     // The parser's own message can quote page text; keep it out of telemetry.
     throw new Error("response was not valid JSON");
+  }
+  if (provider === "groq") {
+    parsed = (parsed as { verdicts?: unknown } | null)?.verdicts;
   }
   if (!Array.isArray(parsed)) {
     throw new Error("response was not a list of verdicts");
@@ -421,6 +455,31 @@ async function judgeChunk(items: readonly JudgeItem[], apiKey: string, signal: A
   return verdicts;
 }
 
+// Gemini first. Groq is tried for this chunk only when Gemini failed it, a
+// Groq key is set, and the shared deadline has not passed.
+async function judgeChunk(
+  items: readonly JudgeItem[],
+  apiKey: string,
+  signal: AbortSignal
+): Promise<{ verdicts: (JudgeVerdict | undefined)[]; provider: JudgeProvider }> {
+  let geminiFailure: string;
+  try {
+    return { verdicts: verdictsFromText(await geminiVerdictText(items, apiKey, signal), items, "gemini"), provider: "gemini" };
+  } catch (error) {
+    geminiFailure = redactApiKey(error instanceof Error ? error.message : String(error), apiKey);
+  }
+  const groqKey = groqApiKey();
+  if (!groqKey || signal.aborted) {
+    throw new Error(geminiFailure);
+  }
+  try {
+    return { verdicts: verdictsFromText(await groqVerdictText(items, groqKey, signal), items, "groq"), provider: "groq" };
+  } catch (error) {
+    const groqFailure = redactGroqSecrets(error instanceof Error ? error.message : String(error), groqKey);
+    throw new Error(`gemini: ${geminiFailure}; groq: ${groqFailure}`);
+  }
+}
+
 // Never throws. Any failure fails open: affected items get no verdict, so
 // applyJudgeVerdicts leaves them where they are, and the failure is logged and
 // recorded in telemetry.
@@ -441,6 +500,7 @@ export async function judgeCandidates(
   const failures: string[] = [];
   let chunksFailed = 0;
   let verdicts: JudgeVerdict[] = [];
+  const chunkProviders: (JudgeProvider | null)[] = chunks.map(() => null);
 
   if (chunks.length > 0 && !apiKey) {
     chunksFailed = chunks.length;
@@ -463,13 +523,14 @@ export async function judgeCandidates(
     );
     clearTimeout(timer);
 
-    for (const result of settled) {
+    for (const [index, result] of settled.entries()) {
       if (result.status === "fulfilled") {
-        verdicts = verdicts.concat(result.value.filter((verdict) => verdict !== undefined));
+        chunkProviders[index] = result.value.provider;
+        verdicts = verdicts.concat(result.value.verdicts.filter((verdict) => verdict !== undefined));
       } else {
         chunksFailed += 1;
         const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
-        failures.push(redactApiKey(message, apiKey));
+        failures.push(redactGroqSecrets(message, apiKey));
       }
     }
   }
@@ -502,6 +563,8 @@ export async function judgeCandidates(
     downgraded: verdicts.filter(({ downgradeReason }) => downgradeReason).length,
     quotesVerified: quoteChecks.filter(Boolean).length,
     quotesFailed: quoteChecks.filter((verified) => !verified).length,
+    chunkProviders,
+    ...(chunkProviders.includes("groq") ? { groqModel: groqModel() } : {}),
     ...(failureReason ? { failureReason } : {}),
     ...(status === "failed" ? { reason: failureReason } : {})
   };

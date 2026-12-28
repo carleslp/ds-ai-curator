@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { getDailyDigest } from "./digestService.js";
 import { buildDebugResponse } from "./digestResponse.js";
+import { judgeCandidates, type JudgeItem } from "./relevanceJudge.js";
 
 // PR-115: Groq as an optional failover for the ranking step. The real pipeline
 // runs with only the network mocked: feeds, article pages, Gemini and Groq.
@@ -216,5 +217,153 @@ assert.equal(groqCalls.length, 0);
 assert.equal(geminiCalls, 0);
 assert.equal(groqOnly.result.providerUsed, null);
 assert.equal(groqOnly.result.degraded, true);
+
+
+// --- PR-116: the relevance judge falls back to Groq per chunk ---
+
+const DS_QUOTE = "Our token pipeline publishes component metadata to Storybook.";
+const AI_QUOTE = "An MCP agent reads that metadata before generating React code.";
+const judgeItem = (n: number, overrides: Partial<JudgeItem> = {}): JudgeItem => ({
+  url: `https://example.com/${n}`,
+  title: `Article ${n}`,
+  source: "Example",
+  published_date: "2026-12-20",
+  snippet: "A short teaser.",
+  body: `Intro.  ${DS_QUOTE}\n${AI_QUOTE} Outro.`,
+  ...overrides
+});
+const verdictEntry = (id: number, overrides: Record<string, unknown> = {}) => ({
+  id, dsQuote: DS_QUOTE, aiQuote: AI_QUOTE, dsSubstance: 4, aiOrPracticeSubstance: 4, specificity: 4, audienceFit: 4,
+  reason: "Concrete metadata pipeline.", verdict: "keep", ...overrides
+});
+// ids in the prompt are chunk-local, as in production.
+const idsIn = (prompt: string) => [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>/gm)].map(([, id]) => Number(id));
+const titlesIn = (prompt: string) => [...prompt.matchAll(/^Title: (.*)$/gm)].map(([, title]) => title);
+
+let judgeGemini: (prompt: string) => Response = () => new Response("bad request", { status: 400 });
+let judgeGroq: (prompt: string) => Response = () => new Response("unset", { status: 500 });
+let judgeGeminiCalls = 0;
+let judgeGroqCalls: GroqCall[] = [];
+globalThis.fetch = (async (input: unknown, init?: { body?: unknown; headers?: unknown }) => {
+  const url = String(input);
+  const body = JSON.parse(String(init?.body));
+  if (url.includes("generativelanguage")) {
+    judgeGeminiCalls += 1;
+    return judgeGemini(body.contents[0].parts[0].text);
+  }
+  judgeGroqCalls.push({ url, headers: init?.headers as Record<string, string>, body });
+  return judgeGroq(body.messages.find((message: { role: string }) => message.role === "user").content);
+}) as typeof fetch;
+const judgeLogged: string[] = [];
+console.error = (...args: unknown[]) => void judgeLogged.push(args.join(" "));
+const judgeNow = async (items: JudgeItem[], opts = {}) => {
+  judgeGeminiCalls = 0;
+  judgeGroqCalls = [];
+  judgeLogged.length = 0;
+  return judgeCandidates(items, { apiKey: GEMINI_KEY, ...opts });
+};
+const groqVerdicts = (prompt: string, overrides: Record<string, unknown> = {}) =>
+  groqReply(JSON.stringify({ verdicts: idsIn(prompt).map((id) => verdictEntry(id, overrides)) }));
+process.env.GROQ_API_KEY = GROQ_KEY;
+process.env.GEMINI_API_KEY = GEMINI_KEY;
+
+// Gemini healthy: no Groq call, telemetry says gemini.
+judgeGemini = (prompt) => geminiReply(JSON.stringify(idsIn(prompt).map((id) => verdictEntry(id))));
+let judged = await judgeNow([judgeItem(0), judgeItem(1)]);
+assert.equal(judged.telemetry.status, "ok");
+assert.deepEqual(judged.telemetry.chunkProviders, ["gemini"]);
+assert.equal(judged.telemetry.groqModel, undefined);
+assert.equal(judgeGroqCalls.length, 0);
+
+// Gemini fails the chunk: Groq judges it with the same prompt.
+judgeGemini = () => new Response("bad request", { status: 400 });
+judgeGroq = (prompt) => groqVerdicts(prompt);
+judged = await judgeNow([judgeItem(0), judgeItem(1)]);
+assert.equal(judged.telemetry.status, "ok");
+assert.deepEqual(judged.telemetry.chunkProviders, ["groq"]);
+assert.equal(judged.telemetry.groqModel, "llama-3.3-70b-versatile");
+assert.equal(judged.telemetry.model, "gemini-2.5-flash", "existing fields stay");
+assert.deepEqual(judged.verdicts.map(({ verdict }) => verdict), ["keep", "keep"]);
+assert.equal(judgeGroqCalls.length, 1);
+const judgeCall = judgeGroqCalls[0];
+assert.equal(judgeCall.headers.Authorization, `Bearer ${GROQ_KEY}`);
+assert.deepEqual(judgeCall.body.response_format, { type: "json_object" });
+assert.ok(judgeCall.body.messages.some((m: { content: string }) => m.content.startsWith("You are a strict relevance judge")));
+assert.ok(!judgeCall.url.includes(GROQ_KEY));
+assert.ok(!JSON.stringify(judged.telemetry).includes(GROQ_KEY));
+
+// Per chunk: only the chunk Gemini failed goes to Groq.
+judgeGemini = (prompt) =>
+  titlesIn(prompt).includes("Article 0")
+    ? new Response("overloaded", { status: 400 })
+    : geminiReply(JSON.stringify(idsIn(prompt).map((id) => verdictEntry(id))));
+judged = await judgeNow([judgeItem(0), judgeItem(1)], { chunkSize: 1 });
+assert.deepEqual(judged.telemetry.chunkProviders, ["groq", "gemini"]);
+assert.equal(judgeGroqCalls.length, 1);
+assert.equal(judged.verdicts.length, 2);
+
+// Gemini answers with invalid JSON: that is a failure too, and Groq takes over.
+judgeGemini = () => geminiReply("not json");
+judged = await judgeNow([judgeItem(0)]);
+assert.deepEqual(judged.telemetry.chunkProviders, ["groq"]);
+
+// Quote verification and the DS anchor apply unchanged to Groq's answers.
+judgeGemini = () => new Response("down", { status: 400 });
+judgeGroq = (prompt) => groqVerdicts(prompt, { dsQuote: "This sentence is not in the article at all." });
+judged = await judgeNow([judgeItem(0)]);
+assert.equal(judged.verdicts[0].verdict, "borderline");
+assert.equal(judged.verdicts[0].dsQuoteVerified, false);
+assert.match(judged.verdicts[0].downgradeReason ?? "", /design-system quote/);
+const NO_ANCHOR = "Our rollout plan has four levels of in-app help for every customer.";
+judgeGroq = (prompt) => groqVerdicts(prompt, { dsQuote: NO_ANCHOR });
+judged = await judgeNow([judgeItem(0, { body: `Intro. ${NO_ANCHOR} ${AI_QUOTE}` })]);
+assert.equal(judged.verdicts[0].verdict, "borderline");
+assert.match(judged.verdicts[0].downgradeReason ?? "", /names nothing specific to design systems/);
+judgeGroq = (prompt) => groqVerdicts(prompt, { dsSubstance: 1 });
+judged = await judgeNow([judgeItem(0)]);
+assert.equal(judged.verdicts[0].verdict, "reject", "a low core score still rejects");
+
+// Both fail: fail open, nothing patched, both failures recorded, key absent.
+for (const answer of [
+  () => new Response(`Invalid API Key ${GROQ_KEY}`, { status: 401 }),
+  () => groqReply("not json at all"),
+  () => groqReply(JSON.stringify([verdictEntry(0)])), // a bare list is not json_object output
+  () => groqReply(JSON.stringify({ verdicts: [{ id: 0 }] })), // fails the verdict schema
+  () => groqReply(JSON.stringify({ verdicts: [verdictEntry(0)] }), "length")
+]) {
+  judgeGroq = answer;
+  judged = await judgeNow([judgeItem(0)]);
+  assert.equal(judged.telemetry.status, "failed");
+  assert.equal(judged.telemetry.failedOpen, true);
+  assert.deepEqual(judged.telemetry.chunkProviders, [null]);
+  assert.deepEqual(judged.verdicts, []);
+  assert.match(judged.telemetry.failureReason ?? "", /gemini: HTTP 400.*groq: /);
+  assert.equal(judged.telemetry.groqModel, undefined);
+  assert.ok(!JSON.stringify(judged.telemetry).includes(GROQ_KEY));
+  assert.ok(!judgeLogged.join("\n").includes(GROQ_KEY));
+  assert.equal(judgeGroqCalls.length, 1, "no extra Groq call");
+}
+
+// No Groq key: today's behaviour, zero Groq calls, plain Gemini reason.
+delete process.env.GROQ_API_KEY;
+judged = await judgeNow([judgeItem(0)]);
+assert.equal(judgeGroqCalls.length, 0);
+assert.equal(judged.telemetry.status, "failed");
+assert.match(judged.telemetry.failureReason ?? "", /^HTTP 400/);
+
+// Groq is never primary: no Gemini key, no Groq call.
+process.env.GROQ_API_KEY = GROQ_KEY;
+judged = await judgeNow([judgeItem(0)], { apiKey: "" });
+assert.equal(judgeGroqCalls.length, 0);
+assert.equal(judgeGeminiCalls, 0);
+assert.equal(judged.telemetry.attempted, false);
+assert.match(judged.telemetry.failureReason ?? "", /missing GEMINI_API_KEY/);
+
+// The shared deadline still applies: nothing goes to Groq once it has passed.
+judgeGemini = () => geminiReply("not json");
+const slowGroq = judgeNow([judgeItem(0)], { timeBudgetMs: 30 });
+judgeGroq = () => new Response("late", { status: 500 });
+judged = await slowGroq;
+assert.ok(judged.telemetry.durationMs < 2000);
 
 process.stdout.write("Groq failover tests passed.\n");
