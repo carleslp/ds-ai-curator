@@ -143,8 +143,12 @@ export function isAllowDegraded(value: string | string[] | null | undefined): bo
 }
 
 export function dailyDigestStatusCode(
-  result: Pick<DailyDigestResult, "degraded">,
+  result: Pick<DailyDigestResult, "degraded" | "synthesisMode">,
   allowDegraded: boolean
 ): 200 | 503 {
-  return result.degraded === true && !allowDegraded ? 503 : 200;
+  // Only a whole-run fallback blocks the send. A partial repair (PR-25) or an
+  // omitted section (PR-41) also sets `degraded`, but the issue is still
+  // model-authored and publishable; those stay visible in the payload.
+  const wholeRunFallback = result.synthesisMode !== "live";
+  return result.degraded === true && wholeRunFallback && !allowDegraded ? 503 : 200;
 }
