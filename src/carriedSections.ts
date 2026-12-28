@@ -1,4 +1,4 @@
-import { splitSentences, maxSignalSentences, printedNames, validateSectionContracts, type SectionContractResult } from "./editorialContracts.js";
+import { guessedPublisher, splitSentences, maxSignalSentences, printedNames, validateSectionContracts, type SectionContractResult } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
 import { foreignWordsIn } from "./englishText.js";
 import { curatedSources } from "./sources.js";
@@ -21,6 +21,9 @@ export type CarriedSectionDebug = {
   untraceable?: { text: string; cites: string }[];
   // Supporting Signals only: set when the issue shows too few articles for them.
   tooFewArticles?: { shown: number; needed: number };
+  // The Watchlist only: items that guess what a publisher will publish next, with
+  // its name. Part of `removed`.
+  publisherGuesses?: { text: string; publisher: string }[];
 };
 
 type Named = { title: string; source: string };
@@ -68,6 +71,11 @@ export function prepareCarriedSections(digest: Digest): CarriedSections {
   const upcoming = digest.nextWeekWatchlist.filter((item) => passes(check({ nextWeekWatchlist: [item, item] }).watchlist));
   const watchlist = passes(check({ nextWeekWatchlist: upcoming }).watchlist) ? upcoming : [];
 
+  const publisherGuesses = digest.nextWeekWatchlist.flatMap((text) => {
+    const publisher = guessedPublisher(text);
+    return publisher ? [{ text, publisher }] : [];
+  });
+
   return {
     theSignal: signal.join(" "),
     supportingSignals: supporting,
@@ -75,7 +83,10 @@ export function prepareCarriedSections(digest: Digest): CarriedSections {
     debug: {
       theSignal: debugFor(original.theSignal, sentences, signal),
       supportingSignals: debugFor(original.supportingSignals, digest.supportingSignals, supporting),
-      watchlist: debugFor(original.watchlist, digest.nextWeekWatchlist, watchlist)
+      watchlist: {
+        ...debugFor(original.watchlist, digest.nextWeekWatchlist, watchlist),
+        ...(publisherGuesses.length > 0 ? { publisherGuesses } : {})
+      }
     }
   };
 }

@@ -161,4 +161,46 @@ assert.deepEqual(weekOf(`One holds.  Two holds. ${veinte} Four leans on three.`)
 assert.deepEqual([weekOf(veinte).text, weekOf(veinte).debug.status], ["", "omitted"]);
 assert.equal(weekOf("Kept  as written.").text, "Kept  as written.");
 
+
+// PR-162: a watchlist item that guesses what a publisher will publish is removed.
+// All but the last two are from the live runs of 2026-12-28.
+const good = ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."];
+const watching = (...items: string[]) => prepareCarriedSections({ ...digest, nextWeekWatchlist: items });
+for (const [text, publisher] of [
+  ["Check when Sidebar publishes deeper integration tutorials on token drift.", "Sidebar"],
+  ["Track whether Design Systems Collective publishes follow-up patterns on how agents parse component metadata.", "Design Systems Collective"],
+  ["Check when Sidebar features new integration guides for maintaining token connections in generated code.", "Sidebar"],
+  ["Track whether Brad Frost ships updates to his custom development skills.", "Brad Frost"],
+  ["When Brad Frost ships updates to his custom product inspection skills, look for new checks targeting token compliance.", "Brad Frost"],
+  ["Watch for the Smashing Newsletter to cover contracts next.", "Smashing Newsletter"],
+  ["Watch whether the Sidebar newsletter will soon share more on drift.", "Sidebar"]
+]) {
+  const result = watching(text, ...good);
+  assert.deepEqual(result.nextWeekWatchlist, good, text);
+  assert.equal(result.debug.watchlist.status, "repaired");
+  assert.deepEqual(result.debug.watchlist.removed, [text]);
+  assert.deepEqual(result.debug.watchlist.publisherGuesses, [{ text, publisher }]);
+  assert.ok(result.debug.watchlist.originalCheck.ownershipChecks.some(({ label, pass }) => /publisher/.test(label) && !pass));
+}
+for (const text of [
+  "Look if the Figma MCP server releases new component linking tools.",
+  "When the Figma MCP server ships its next update, look for component links in the code it returns.",
+  "Track whether Cursor adds token lookups.",
+  "Check whether the Sidebar ships a collapsed state in the next Carbon release.",
+  "Watch whether Brad Frost releases version 2.0 of the Eddie design system.",
+  "Check when Into Design Systems announces the 2027 conference dates.",
+  "Watch whether the checks Brad Frost describes reach Storybook."
+]) {
+  const result = watching(text, good[0]);
+  assert.deepEqual(result.nextWeekWatchlist, [text, good[0]], text);
+  assert.equal(result.debug.watchlist.publisherGuesses, undefined);
+}
+// One item left is below the minimum: omitted, not filled up from a template.
+const oneLeft = watching("Check when Sidebar publishes deeper integration tutorials on token drift.", good[0]);
+assert.deepEqual(oneLeft.nextWeekWatchlist, []);
+assert.equal(oneLeft.debug.watchlist.status, "omitted");
+const withoutWatchlist = applyEditorialWritingLayer({ ...digest, nextWeekWatchlist: [] }, contexts, null, oneLeft);
+assert.deepEqual(withoutWatchlist.digest.nextWeekWatchlist, []);
+assert.ok(!withoutWatchlist.editorialWritingLayer.templatedSections.includes("watchlist"));
+
 console.log("Carried sections test passed.");

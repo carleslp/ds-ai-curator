@@ -1,4 +1,5 @@
 import type { Digest, Resource } from "./emailTemplate.js";
+import { curatedSources } from "./sources.js";
 import type { CandidateSignal } from "./editorialThesis.js";
 import { foreignWordsIn } from "./englishText.js";
 
@@ -406,6 +407,35 @@ function watchlistText(watchlist: string[]): string {
   return watchlist.join(" ");
 }
 
+// Sources that publish articles, talks or links. What they will run next is not
+// something a reader can check. "Official" sources are left out: their names are
+// also the names of tools, which do ship things.
+const publisherNames = curatedSources
+  .filter(({ category }) => category === "Practical" || category === "Talk" || category === "Community")
+  .map(({ name }) => name);
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// One-word names are also ordinary words: "whether the Sidebar ships a collapsed
+// state" is about a component, "whether the Sidebar newsletter ..." is not.
+const publisherPattern = publisherNames
+  .map((name) => (name.includes(" ") ? escapeRegExp(name) : `(?<!\\b[Tt]he )${escapeRegExp(name)}|(?<=\\b[Tt]he )${escapeRegExp(name)}(?= (?:newsletter|blog|team|editors)\\b)`))
+  .join("|");
+const publisherGuessPattern = new RegExp(
+  `\\b(?:[Ww]hether|[Ww]hen|[Ii]f|[Oo]nce|[Uu]ntil|[Ff]or)\\s+(?:[Tt]he\\s+)?(?:(?:${publisherPattern})\\s+(?:or|and)\\s+)?(${publisherPattern})` +
+    "(?:\\s+(?:newsletter|blog|team|editors))?(?:\\s+(?:will|may|might|can|to|also|next|soon|again|ever|actually|finally|\\w+ly)){0,2}" +
+    "\\s+(?:publish|post|feature|release|ship|share|run|write|cover|announce|add|issue|launch|update|follow)(?:s|es|ing)?\\b(.*)$",
+  "su"
+);
+// A version, a dated or named event, or a standard: something that either
+// happens or does not.
+const concreteThing =
+  /\bv?\d+\.\d+|\bv\d+\b|\b20\d\d\b|\b(?:W3C|WCAG|DTCG|WAI-ARIA|ARIA|RFC ?\d+|ISO ?\d+)\b|\b[A-Z]\w*(?: [A-Z]\w*)* (?:Conf|Conference|Summit|Awards)\b/;
+
+// The publisher whose next article a watchlist item guesses at, if any.
+export function guessedPublisher(item: string): string | undefined {
+  const [, publisher, rest] = item.match(publisherGuessPattern) ?? [];
+  return publisher && !concreteThing.test(rest) ? publisher : undefined;
+}
+
 function isFutureLooking(value: string): boolean {
   return futureLookingPattern.test(value);
 }
@@ -512,7 +542,8 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
       watchlistText(digest.nextWeekWatchlist),
       [
         { label: "Two or three items", pass: digest.nextWeekWatchlist.length >= 2 && digest.nextWeekWatchlist.length <= 3 },
-        { label: "Every item is future-looking", pass: digest.nextWeekWatchlist.every(isFutureLooking) }
+        { label: "Every item is future-looking", pass: digest.nextWeekWatchlist.every(isFutureLooking) },
+        { label: "No item guesses what a publisher will publish", pass: !digest.nextWeekWatchlist.some(guessedPublisher) }
       ],
       ["Names future triggers that could confirm, complicate, or break the thesis."],
       names

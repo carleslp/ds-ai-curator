@@ -138,6 +138,7 @@ assert.ok(rules.includes("Brad Frost describes"), "Prompt should show what to wr
 const watchlistRule = rules.split("\n").find((line) => line.includes("Never guess what one of them will publish or adopt next")) ?? "";
 const [, passes] = watchlistRule.match(/Fails: "Track whether Sidebar publishes .*" Passes: "(.*)"$/) ?? [];
 assert.ok(passes, "Prompt should show the live item that fails and one that passes.");
+assert.ok(watchlistRule.includes("publishes, features, ships or updates something is deleted"), "Prompt should say what the check removes (PR-162).");
 const asWatchlist = validateSectionContracts({ date: "", trend_summary: "", theSignal: "", executiveBrief: "", editorsPick: null, supportingSignals: [], thisWeeksSignals: [], suggestedExperiment: "", teamDiscussionQuestions: [], resources: [], nextWeekWatchlist: [passes, passes] }, null).sectionContracts.watchlist;
 assert.ok(asWatchlist.machineryLeakPass && asWatchlist.ownershipPresencePass, "The example that passes must pass the contract.");
 
