@@ -14,6 +14,7 @@ const articles: Article[] = [
   { feed: "bradfrost", title: "Token semantics agents can follow over MCP", url: "https://bradfrost.com/blog/post/c3", description: "Semantic tokens in a design system exposed to AI via MCP metadata; workflow implementation." },
   { feed: "uxdesign.cc", title: "A walkthrough of the component contract our agents read", url: "https://uxdesign.cc/d4", description: "How to give AI agents design system component context over MCP: a guide with examples, documentation and tokens." }
 ];
+let feedArticles = articles;
 // Fixed once, so that prompts from two runs can be compared.
 const published = new Date(Date.now() - 5 * 864e5).toUTCString();
 const BODY_MARK = "Every design system component publishes a contract that names its variants";
@@ -106,9 +107,9 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
     if (rankDown) return new Response("bad request", { status: 400 });
     return geminiReply(rankReply(prompt));
   }
-  const index = articles.findIndex((article) => article.url === url);
+  const index = feedArticles.findIndex((article) => article.url === url);
   if (index >= 0) return pageResponse(index);
-  const items = articles
+  const items = feedArticles
     .filter(({ feed }) => url.includes(feed) && url.includes("feed"))
     .map(({ title, url: link, description }) =>
       `<item><title>${title}</title><link>${link}</link><pubDate>${published}</pubDate><description>${description}</description></item>`
@@ -353,5 +354,37 @@ assert.equal(built.result.mode, "candidateFallback");
 assert.ok(shown(built).length > 0);
 assert.deepEqual(built.debug.omittedByModel, []);
 rankDown = false;
+
+// --- Article evidence (PR-103) ---
+
+// Teasers as thin as the live ones. The articles behind them are real reads.
+const drift = { feed: "design-systems-collective", title: "Stopping drift between AI output and your design system", url: "https://www.designsystemscollective.com/drift-1", description: "" };
+const layers = { feed: "bradfrost", title: "Figma MCP server can now generate design layers from VS Code", url: "https://bradfrost.com/blog/post/layers-2", description: "" };
+feedArticles = [drift, layers];
+const thinUrls = [drift.url, layers.url];
+for (const engine of ["true", "false"]) {
+  // off, shadow, a failed judge, and a judge that read no article: as today.
+  for (const [mode, down, readable] of [["off", false, true], ["shadow", false, true], ["enforce", true, true], ["enforce", false, false]] as const) {
+    setMode(mode);
+    judgeDown = down;
+    pageResponse = readable ? htmlPage : () => new Response("", { status: 404 });
+    const empty = await run(engine);
+    assert.equal(empty.result.mode, "candidateFallbackEmptySelection", `${mode} ${engine}`);
+    assert.equal(dailyDigestStatusCode(empty.result, false), 503);
+  }
+  judgeDown = false;
+  pageResponse = htmlPage;
+  setMode("enforce");
+  const read = await run(engine);
+  assert.equal(read.result.mode, "liveGemini");
+  assert.equal(dailyDigestStatusCode(read.result, false), 200);
+  assert.ok(thinUrls.some((url) => read.html.includes(url)));
+  assert.ok(read.result.editorialSelection.every(({ articleEvidence }) => articleEvidence));
+  assert.ok(!rankPrompts[0].includes(BODY_MARK), "bodies still stay out of the ranking prompt");
+  for (const internal of ["JUDGE-REASON", "article text, not in the teaser", "lead evidence", "evidence in title/snippet"]) {
+    assert.ok(!read.html.toLowerCase().includes(internal.toLowerCase()), `reader copy must not contain "${internal}"`);
+  }
+}
+feedArticles = articles;
 
 process.stdout.write("Judge wiring test passed.\n");

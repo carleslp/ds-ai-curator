@@ -1290,8 +1290,11 @@ function emptyEvidenceSetSummary(): EvidenceSetSummary {
   };
 }
 
-export function selectEditorialThesis(candidatePool: CandidateResource[]): EditorialThesisResult {
-  const baseSelection = selectEditorialCandidates(candidatePool);
+export function selectEditorialThesis(
+  candidatePool: CandidateResource[],
+  articleEvidence?: ReadonlySet<string>
+): EditorialThesisResult {
+  const baseSelection = selectEditorialCandidates(candidatePool, articleEvidence);
   const { promotedEvidence, evidencePromotionRejections } = promoteCandidatesToEvidence(candidatePool, baseSelection);
   const evidenceGroupsRaw = groupEvidenceCandidates(promotedEvidence);
   const deliberation = deliberateEditorialStory(evidenceGroupsRaw);

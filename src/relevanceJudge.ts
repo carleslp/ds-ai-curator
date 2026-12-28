@@ -14,6 +14,8 @@ export type JudgeItem = {
   published_date: string;
   snippet: string;
   body?: string;
+  // True only when body is the fetched page. Long feed text also fills body.
+  bodyFetched?: boolean;
 };
 
 export type JudgeVerdictLabel = "keep" | "borderline" | "reject";
@@ -29,6 +31,8 @@ export type JudgeVerdict = {
   aiQuote: string;
   dsQuoteVerified: boolean;
   aiQuoteVerified: boolean;
+  // Whether the judge had the fetched article, not just feed text.
+  articleRead: boolean;
   reason: string;
   // Set only when code made the model's verdict stricter.
   downgradeReason?: string;
@@ -145,6 +149,7 @@ export function validateVerdict(raw: RawJudgeVerdict, item: JudgeItem): JudgeVer
     aiQuote: raw.aiQuote,
     dsQuoteVerified,
     aiQuoteVerified,
+    articleRead: Boolean(item.bodyFetched) && hasBody(item),
     reason: collapse(raw.reason).slice(0, maxReasonLength),
     ...(downgradeReason ? { downgradeReason } : {})
   };
@@ -173,9 +178,19 @@ export function applyJudgeVerdicts<T extends { url: string }>(
     .sort((a, b) => severityOf(a) - severityOf(b));
 }
 
+// URLs whose article text the judge read and kept on a verified quote. Selection
+// accepts this in place of the checks that look for keywords in the teaser.
+export function articleEvidenceUrls(verdicts: readonly JudgeVerdict[]): Set<string> {
+  const proven = (v: JudgeVerdict) => v.verdict === "keep" && v.dsQuoteVerified && v.articleRead;
+  const urls = new Set(verdicts.filter(proven).map(({ url }) => url));
+  for (const v of verdicts) if (!proven(v)) urls.delete(v.url);
+  return urls;
+}
+
 //   off:     no judge call and no body fetch.
 //   shadow:  verdicts are recorded and nothing else changes.
-//   enforce: rejects are removed before selection.
+//   enforce: rejects are removed before selection, and a keep based on the
+//            fetched article replaces selection's teaser-keyword checks.
 export type JudgeMode = "off" | "shadow" | "enforce";
 
 export function judgeModeFromEnv(): JudgeMode {
@@ -209,7 +224,8 @@ export function toJudgeItem({ candidate, articleBody }: ShortlistedCandidate): J
     source: candidate.source,
     published_date: candidate.published_date,
     snippet: candidate.snippet,
-    ...(body ? { body } : {})
+    ...(body ? { body } : {}),
+    ...(articleBody ? { bodyFetched: true } : {})
   };
 }
 

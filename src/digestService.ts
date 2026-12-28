@@ -69,7 +69,7 @@ import {
   type LearningRecommendation,
   type LearningRecommendationDebug
 } from "./learningRecommendation.js";
-import { applyJudgeVerdicts, judgeCandidates, judgeModeFromEnv, toJudgeItem, type JudgeDebug } from "./relevanceJudge.js";
+import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, toJudgeItem, type JudgeDebug } from "./relevanceJudge.js";
 import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
 import { truncateText } from "./textUtils.js";
 import {
@@ -799,7 +799,7 @@ function qualifiesAsEditorsPick(
   if (role?.primaryRole === "Evidence") return false;
 
   const decision = decisionMap.get(url);
-  if (decision?.mondayMorningChange === "nothing") return false;
+  if (decision?.mondayMorningChange === "nothing" && !decision.articleEvidence) return false;
 
   return true;
 }
@@ -1139,6 +1139,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
   let omittedByModel: DailyDigestResult["omittedByModel"] = [];
   // Items the judge removed. No later path may bring one back.
   let judgeRemoved = new Set<string>();
+  // Items the judge kept after reading the article. Empty unless it is enforced.
+  let articleEvidence = new Set<string>();
   const synthesisDebug = (
     degraded: boolean,
     degradedReason = "",
@@ -1211,6 +1213,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         const removed = candidatePool.filter((candidate) => !kept.includes(candidate));
         judgeRemoved = new Set(removed.map(({ url }) => normalizeUrl(url)));
         candidatePool = kept;
+        articleEvidence = articleEvidenceUrls(verdicts);
       }
       judge = { mode: judgeMode, status: telemetry.status, removedUrls: [...judgeRemoved], verdicts, telemetry };
       console.log(
@@ -1220,7 +1223,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     }
     console.log("Step 4: Topic classification and editorial scoring started.");
     if (thesisEngineEnabled) {
-      const thesisResult = selectEditorialThesis(candidatePool);
+      const thesisResult = selectEditorialThesis(candidatePool, articleEvidence);
       selectionResult = thesisResult.selectionResult;
       leadSignal = thesisResult.leadSignal;
       candidateSignals = thesisResult.candidateSignals;
@@ -1259,7 +1262,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         representativeSupportingEvidence
       });
     } else {
-      selectionResult = selectEditorialCandidates(candidatePool);
+      selectionResult = selectEditorialCandidates(candidatePool, articleEvidence);
     }
     rejectedCandidates = selectionResult.rejectedDecisions;
     editorialRoles = assignEditorialRoles({

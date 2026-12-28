@@ -39,7 +39,7 @@ export const config = { maxDuration: 300 };
 
 - `off`: no judge call and no body fetch.
 - `shadow`: verdicts are recorded and the issue does not change.
-- `enforce`: rejected items are removed before selection. If every item is rejected, `/api/daily-digest` returns 503 and Make sends nothing.
+- `enforce`: rejected items are removed before selection. An item the judge kept after reading the fetched article no longer has to pass the checks that look for keywords in the teaser. It still has to pass the mission check. If every item is rejected, `/api/daily-digest` returns 503 and Make sends nothing.
 
 A redeploy is needed for a changed value to take effect.
 
@@ -48,5 +48,6 @@ A redeploy is needed for a changed value to take effect.
 - `judge.status`: `ok`, `partial`, `failed`, `skipped` or `off`. On `partial` and `failed`, items without a verdict go through unjudged. This does not set `degraded`, so check it here.
 - `judge.verdicts`: one entry per item, with scores, quotes and a reason.
 - `judge.removedUrls`: what enforce mode removed.
+- `editorialSelection[].articleEvidence`: `true` when a judge verdict replaced the teaser checks for that item.
 - `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.

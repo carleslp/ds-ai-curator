@@ -27,6 +27,8 @@ export type EditorialSelectionDecision = {
   sourceCategory: SourceCategory;
   rankingExplanation: string;
   mondayMorningChange: string;
+  // Set when the relevance judge kept the item after reading the article.
+  articleEvidence?: true;
   editorialTitle: string;
   aiTopics: AiTopic[];
   designSystemTopics: DesignSystemTopic[];
@@ -49,7 +51,9 @@ type ScoredCandidate = {
   workflowImpactScore: number;
 };
 
-const targetGroups: TopicGroup[] = ["Storybook", "Figma", "AI Research", "Enterprise Practice", "Tooling"];
+// "Other" means the teaser matched no topic, so only an item with article
+// evidence can qualify there.
+const targetGroups: TopicGroup[] = ["Storybook", "Figma", "AI Research", "Enterprise Practice", "Tooling", "Other"];
 const minimumEditorialScore = 30;
 const minimumActionabilityScore = 6;
 const missionRejectReason =
@@ -392,13 +396,17 @@ function missionMatchFor(
   };
 }
 
+// The value, Monday Morning, score and topic checks count keywords in a title and
+// a teaser. A one-line teaser fails them whatever the article says, so article
+// evidence replaces them. Mission, Research, beginner, marketing, AI-in-Evidence
+// and direct Design System evidence are required either way.
 function qualityRejection(
   candidate: CandidateResource,
   score: EditorialScore,
   topicGroup: TopicGroup,
   topics: Pick<
     EditorialSelectionDecision,
-    "designSystemTopics" | "workflowTopics" | "aiTopics" | "editorialMissionMatch" | "editorialValueMatch" | "actionabilityScore" | "mondayMorningChange"
+    "designSystemTopics" | "workflowTopics" | "aiTopics" | "editorialMissionMatch" | "editorialValueMatch" | "actionabilityScore" | "mondayMorningChange" | "articleEvidence"
   >
 ): string {
   const text = textForCandidate(candidate);
@@ -419,7 +427,7 @@ function qualityRejection(
   // prove a change happened or to tell a team what to do about it. Teaching
   // qualifies on editorial value and Design System relevance alone — it is
   // not disqualified for having no concrete next step.
-  if (!isTeachingCandidate(candidate, text)) {
+  if (!topics.articleEvidence && !isTeachingCandidate(candidate, text)) {
     if (topics.mondayMorningChange === "nothing") {
       return mondayRejectReason;
     }
@@ -437,7 +445,7 @@ function qualityRejection(
     return "Skipped because it looks primarily like marketing or a sales page.";
   }
 
-  if (score.designSystemScore === 0 && score.workflowScore === 0) {
+  if (!topics.articleEvidence && score.designSystemScore === 0 && score.workflowScore === 0) {
     return "Skipped because no Design System or UI workflow connection was strong enough.";
   }
 
@@ -445,11 +453,11 @@ function qualityRejection(
     return "Skipped because no AI, automation, agent, MCP, or code-generation signal was strong enough for primary-source evidence.";
   }
 
-  if (score.totalScore < minimumEditorialScore) {
+  if (!topics.articleEvidence && score.totalScore < minimumEditorialScore) {
     return `Skipped because the editorial score (${score.totalScore}) is below the quality threshold (${minimumEditorialScore}).`;
   }
 
-  if (topicGroup === "Other") {
+  if (!topics.articleEvidence && topicGroup === "Other") {
     return "Skipped because it does not fit the target editorial mix: Storybook, Figma, AI Research, Enterprise Practice, or Tooling.";
   }
 
@@ -527,13 +535,21 @@ function isEquivalentAudienceAlternative(candidate: ScoredCandidate, bestCandida
   );
 }
 
-export function selectEditorialCandidates(candidates: CandidateResource[]): EditorialSelectionResult {
+export function selectEditorialCandidates(
+  candidates: CandidateResource[],
+  articleEvidence: ReadonlySet<string> = new Set()
+): EditorialSelectionResult {
   const scoredCandidates = candidates.map((candidate): ScoredCandidate => {
     const topics = classifyCandidateTopics(candidate);
     const editorialScore = scoreEditorialCandidate(candidate, candidates);
     const topicGroup = topicGroupFor(candidate, topics.aiTopics, topics.designSystemTopics, topics.workflowTopics);
     const missionMatch = missionMatchFor(candidate, editorialScore, topics);
-    const editorialValue = editorialValueFor(candidate);
+    const hasArticleEvidence = articleEvidence.has(candidate.url);
+    const teaserValue = editorialValueFor(candidate);
+    const editorialValue =
+      hasArticleEvidence && !teaserValue.editorialValueMatch
+        ? { editorialValueMatch: true, editorialValueReason: "Editorial value: found in the article text, not in the teaser." }
+        : teaserValue;
     const actionabilityScore = actionabilityScoreFor(candidate);
     const mondayMorningChange = mondayMorningChangeFor(candidate, actionabilityScore);
     const baseDecision = {
@@ -550,6 +566,7 @@ export function selectEditorialCandidates(candidates: CandidateResource[]): Edit
       sourceCategory: candidate.sourceCategory,
       rankingExplanation: candidate.rankingExplanation,
       mondayMorningChange,
+      ...(hasArticleEvidence ? { articleEvidence: true as const } : {}),
       editorialTitle: editorialTitleFor(candidate),
       aiTopics: topics.aiTopics,
       designSystemTopics: topics.designSystemTopics,
