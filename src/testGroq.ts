@@ -48,15 +48,17 @@ const omittedTitles: string[] = [];
 const rankCandidates = (prompt: string): RankCandidate[] =>
   JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + "Candidates:\n".length));
 
+let watchlist = ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."];
+let signalText = "Component contracts now decide whether agents reuse a system. Teams that write them down review less.";
 let supportingSignals = ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."];
 function rankReply(prompt: string): string {
   const candidates = rankCandidates(prompt);
   return JSON.stringify({
     date: "2026-12-28",
     trend_summary: "Contracts replace prose.",
-    theSignal: "Component contracts now decide whether agents reuse a system. Teams that write them down review less.",
+    theSignal: signalText,
     supportingSignals,
-    nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."],
+    nextWeekWatchlist: watchlist,
     needsMoreSources: false,
     resources: candidates.filter(({ title }) => !omittedTitles.includes(title)).map(({ title, source, url }, index) => ({
       title, source, url,
@@ -91,6 +93,7 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown; headers?: un
     if (geminiMode === "down") return new Response("bad request", { status: 400 });
     return geminiReply(rankReply(JSON.parse(String(init?.body)).contents[0].parts[0].text));
   }
+  if (url.includes("api.openai.com")) return new Response("down", { status: 400 });
   if (url.includes("api.groq.com")) {
     const body = JSON.parse(String(init?.body));
     groqCalls.push({ url, headers: init?.headers as Record<string, string>, body });
@@ -156,6 +159,50 @@ assert.deepEqual(call.body.response_format, { type: "json_object" });
 assert.ok(call.body.messages[0].content.includes('"trend_summary"'), "the schema reaches a json_object call");
 assert.ok(!everywhere(failover).includes(GROQ_KEY), "key must not appear in telemetry or logs");
 assert.equal(buildDebugResponse(failover.result).providerUsed, "groq");
+
+// PR-163: after a failover, an optional section left out on purpose is still
+// degraded in telemetry but does not block the send. Required content does.
+// The model-written sections are carried only for Gemini, so the failover here
+// is OpenAI -> Gemini.
+const { dailyDigestStatusCode } = await import("./digestResponse.js");
+const savedGeminiMode = geminiMode;
+geminiMode = "ok";
+process.env.OPENAI_API_KEY = "sk-test-openai";
+process.env.THESIS_ENGINE = "true"; // carried sections need the thesis engine
+process.env.VERCEL = "1"; // in-memory ledger
+const openaiDown = await run();
+assert.equal(openaiDown.result.providerUsed, "gemini");
+assert.equal(openaiDown.result.synthesisMode, "providerFallback");
+assert.equal(openaiDown.result.degraded, false);
+assert.equal(openaiDown.result.degradedOnlyOptionalSections, false);
+assert.deepEqual(openaiDown.result.optionalSectionsOmitted, []);
+assert.equal(dailyDigestStatusCode(openaiDown.result, false), 200);
+// Both items guess what a publisher will publish (PR-162), so the section is omitted.
+watchlist = ["Check when Sidebar publishes deeper integration tutorials on token drift.", "Track whether Design Systems Collective publishes follow-up patterns on how agents parse component metadata."];
+const noWatchlist = await run();
+assert.equal(noWatchlist.result.synthesisMode, "providerFallback");
+assert.equal(noWatchlist.result.degraded, true, "still degraded in telemetry");
+assert.match(noWatchlist.result.degradedReason, /watchlist/);
+assert.deepEqual(noWatchlist.result.optionalSectionsOmitted, ["watchlist"]);
+assert.equal(noWatchlist.result.degradedOnlyOptionalSections, true);
+assert.equal(noWatchlist.debug.degradedOnlyOptionalSections, true);
+assert.equal(noWatchlist.debug.degraded, true);
+assert.deepEqual(noWatchlist.result.providerAttempts.map(({ provider, status }) => `${provider}:${status}`), ["openAI:failed", "gemini:success"]);
+assert.equal(noWatchlist.result.providerFailures.length, 1);
+assert.equal(dailyDigestStatusCode(noWatchlist.result, false), 200);
+watchlist = ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."];
+// A required section that failed its contract still blocks.
+signalText = "Proof: the qualified set had a match count of 3. Consequence: the score was high.";
+const badSignal = await run();
+assert.equal(badSignal.result.synthesisMode, "providerFallback");
+assert.equal(badSignal.result.degraded, true);
+assert.equal(badSignal.result.degradedOnlyOptionalSections, false);
+assert.equal(dailyDigestStatusCode(badSignal.result, false), 503);
+signalText = "Component contracts now decide whether agents reuse a system. Teams that write them down review less.";
+delete process.env.OPENAI_API_KEY;
+delete process.env.THESIS_ENGINE;
+delete process.env.VERCEL;
+geminiMode = savedGeminiMode;
 
 // GROQ_MODEL is honoured.
 process.env.GROQ_MODEL = "llama-3.1-8b-instant";

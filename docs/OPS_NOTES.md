@@ -74,6 +74,7 @@ A redeploy is needed for a changed value to take effect.
 - `pipelineCounts.staleDroppedCount`: dated items dropped for being older than `CURATOR_MAX_AGE_DAYS`, including those dated from their own page (`datedFromPageCount` says how many were). Items with no date anywhere are not affected.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.
 - `resourceDrops`: items the ranking model returned that failed a check, with the reason. They get no card and the rest of the answer is used. `degraded` is `true`; the status stays 200 when the first provider answered, and is 503 when a later one did. If nothing is left, or the Signal opens on a dropped item, the whole answer counts as failed instead.
+- `optionalSectionsOmitted`, `degradedOnlyOptionalSections` (PR-163): `optionalSectionsOmitted` lists the optional sections left out on purpose (`supportingSignals`, `watchlist`: a publisher guess, too few valid items, fewer than two articles shown). `degraded`, `degradedReason` and `editorialWritingLayer.carriedSections` still record the omission as before. `degradedOnlyOptionalSections` is `true` when that omission is the only reason `degraded` is `true`; then the 503 gate ignores `degraded`, so an issue after a provider failover (`synthesisMode` `providerFallback`) is still sent with status 200. A repaired or dropped resource, an omitted Signal or The Week, an empty selection or a whole-run fallback leaves it `false`, and the 503 stays.
 
 ## Groq failover (optional)
 

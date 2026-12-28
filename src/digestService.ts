@@ -210,6 +210,11 @@ export type DailyDigestResult = {
   synthesisMode: SynthesisMode;
   degraded: boolean;
   degradedReason: string;
+  // PR-163: optional sections (supportingSignals, watchlist) omitted on purpose.
+  // `degraded` still counts them; the 503 gate does not. degradedOnlyOptionalSections
+  // is true when they are the only reason `degraded` is true.
+  optionalSectionsOmitted: string[];
+  degradedOnlyOptionalSections: boolean;
   fallbackSectionsApplied: string[];
   // PR-25: resources repaired/dropped individually so one field's schema
   // violation on one resource doesn't take the other resources down with it.
@@ -1236,7 +1241,9 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
   const synthesisDebug = (
     degraded: boolean,
     degradedReason = "",
-    fallbackSectionsApplied: string[] = []
+    fallbackSectionsApplied: string[] = [],
+    optionalSectionsOmitted: string[] = [],
+    degradedOnlyOptionalSections = false
   ): Pick<
     DailyDigestResult,
     | "usableProviderCount"
@@ -1247,6 +1254,8 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
     | "synthesisMode"
     | "degraded"
     | "degradedReason"
+    | "optionalSectionsOmitted"
+    | "degradedOnlyOptionalSections"
     | "fallbackSectionsApplied"
     | "resourceRepairs"
     | "resourceDrops"
@@ -1262,6 +1271,8 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
     synthesisMode,
     degraded,
     degradedReason,
+    optionalSectionsOmitted,
+    degradedOnlyOptionalSections,
     fallbackSectionsApplied,
     resourceRepairs,
     resourceDrops,
@@ -1637,6 +1648,12 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         omittedSections.length > 0
           ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections and theWeek.`
           : "";
+      // PR-163: an optional section left out on purpose does not make the issue
+      // unsendable after a failover. Anything else that set `degraded` does.
+      const optionalSectionNames = ["supportingSignals", "watchlist"];
+      const optionalSectionsOmitted = omittedSections.filter((section) => optionalSectionNames.includes(section));
+      const degradedOnlyOptionalSections =
+        !hadPartialRepair && optionalSectionsOmitted.length > 0 && optionalSectionsOmitted.length === omittedSections.length;
       // Sections the writing layer replaced with a template on this live run.
       // supportingResources is left out: its "repair" is the same clean-up
       // every card gets, not a substitution. So is an omitted Editor's Pick.
@@ -1652,7 +1669,9 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         ...synthesisDebug(
           hadPartialRepair || omittedSections.length > 0,
           [partialRepairReason, omittedReason].filter(Boolean).join(" "),
-          templatedSections
+          templatedSections,
+          optionalSectionsOmitted,
+          degradedOnlyOptionalSections
         ),
         thesisEngineEnabled,
         thesisLedgerEnabled,

@@ -37,6 +37,8 @@ export function buildDebugResponse(result: DailyDigestResult) {
     synthesisMode: result.synthesisMode,
     degraded: result.degraded,
     degradedReason: result.degradedReason,
+    optionalSectionsOmitted: result.optionalSectionsOmitted,
+    degradedOnlyOptionalSections: result.degradedOnlyOptionalSections,
     fallbackSectionsApplied: result.fallbackSectionsApplied,
     thesisEngineEnabled: result.thesisEngineEnabled,
     thesisLedgerEnabled: result.thesisLedgerEnabled,
@@ -156,12 +158,16 @@ export function isDryRun(value: string | string[] | null | undefined): boolean {
 }
 
 export function dailyDigestStatusCode(
-  result: Pick<DailyDigestResult, "degraded" | "synthesisMode">,
+  result: Pick<DailyDigestResult, "degraded" | "synthesisMode"> & Partial<Pick<DailyDigestResult, "degradedOnlyOptionalSections">>,
   allowDegraded: boolean
 ): 200 | 503 {
   // Only a whole-run fallback blocks the send. A partial repair (PR-25) or an
   // omitted section (PR-41) also sets `degraded`, but the issue is still
   // model-authored and publishable; those stay visible in the payload.
+  // PR-163: an optional section omitted on purpose (supportingSignals,
+  // watchlist) is recorded in `degraded` but never blocks the send, also after
+  // a provider failover. Every other reason for `degraded` still does.
   const wholeRunFallback = result.synthesisMode !== "live";
-  return result.degraded === true && wholeRunFallback && !allowDegraded ? 503 : 200;
+  const blocking = result.degraded === true && result.degradedOnlyOptionalSections !== true;
+  return blocking && wholeRunFallback && !allowDegraded ? 503 : 200;
 }
