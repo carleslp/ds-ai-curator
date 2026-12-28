@@ -252,8 +252,12 @@ assert.deepEqual(off.debug.judge, { mode: "off", status: "off", removedUrls: [],
 assert.equal(off.debug.bodyFetch.attempted, 0);
 assert.equal(judgePrompts.length, 0);
 const offPrompts = [...rankPrompts];
-assert.deepEqual(shown(off), [lead.title, accessibility.title]);
-assert.equal(off.result.learningRecommendation.recommendedReading?.title, accessibility.title, "fixture: this item reaches Recommended Reading");
+// PR-154: the best article for Recommended Reading is already a card, so the next
+// one is recommended instead of printing the same article twice.
+assert.deepEqual(shown(off), [lead.title, accessibility.title, walkthrough.title]);
+assert.deepEqual(off.result.digest.resources.map(({ title }) => title), [accessibility.title]);
+assert.equal(off.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
+assert.match(off.result.learningRecommendation.recommendedReadingSelectionReason, /"Accessibility checks for MCP generated screens"\) collided with one of this issue's cards/);
 
 // shadow (the default, also for an unknown value): even when the judge rejects
 // everything, or fails, the issue is identical. Only the debug output changes.
@@ -280,7 +284,7 @@ for (const [mode, down] of [[undefined, false], ["shadow", false], ["enforced", 
 judgeDown = false;
 
 // enforce: a reject reaches neither Gemini, the thesis, nor the email. This one
-// is the item Recommended Reading would otherwise bring back.
+// is also the best article for Recommended Reading.
 setMode("enforce");
 rejectedTitles = [accessibility.title];
 const enforced = await run();
@@ -290,7 +294,9 @@ assert.ok(!rankPrompts.some((prompt) => prompt.includes(accessibility.url)));
 assert.ok(!enforced.html.includes(accessibility.url) && !enforced.html.includes(accessibility.title));
 assert.ok(!JSON.stringify(enforced.result.digest).includes(accessibility.url));
 assert.ok(!enforced.result.editorialSelection.some(({ url }) => url === accessibility.url));
-assert.equal(enforced.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
+assert.ok(enforced.result.digest.resources.some(({ title }) => title === walkthrough.title));
+assert.equal(enforced.result.learningRecommendation.recommendedReading, null, "the only article left to recommend is already a card");
+assert.match(enforced.result.learningRecommendation.nullReason, /duplicates one of this issue's cards/);
 assert.ok(!JSON.stringify(enforced.result.learningRecommendation.teachingCandidatesConsidered).includes(accessibility.url));
 assert.ok(!enforced.html.includes("JUDGE-REASON"));
 
@@ -337,7 +343,8 @@ borderlineTitles = [];
 const [, , tokenArticle] = articles;
 rejectedTitles = [];
 const allKept = await run();
-assert.deepEqual(shown(allKept), [lead.title, accessibility.title, tokenArticle.title]);
+assert.deepEqual(shown(allKept), [lead.title, accessibility.title, tokenArticle.title, walkthrough.title]);
+assert.equal(allKept.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
 assert.equal(allKept.result.evidenceReasoning.discardedCount, 0);
 assert.equal(off.result.evidenceReasoning.discardedCount, 2);
 const saidOnce = allKept.result.narrativeExtraction.supportingObservations;

@@ -28,6 +28,8 @@ export type LearningRecommendationDebug = {
   // collide with Editor's Pick. Null when no second qualified candidate
   // survived Stage 2 that week.
   runnerUpRecommendation: LearningRecommendation | null;
+  // Third and later, for an issue that already shows the first two.
+  laterRecommendations: LearningRecommendation[];
   teachingCandidatesConsidered: TeachingCandidateDebug[];
   teachingCandidatesRejected: TeachingCandidateRejectionDebug[];
   evidenceVsTeachingSeparation: string;
@@ -387,6 +389,7 @@ export function emptyLearningRecommendation(): LearningRecommendationDebug {
     recommendedReading: null,
     recommendedReadingSelectionReason: "",
     runnerUpRecommendation: null,
+    laterRecommendations: [],
     teachingCandidatesConsidered: [],
     teachingCandidatesRejected: [],
     evidenceVsTeachingSeparation: "",
@@ -458,6 +461,7 @@ function baseLearningDebug(overrides: Partial<LearningRecommendationDebug>): Lea
     recommendedReading: overrides.recommendedReading ?? recommendation,
     recommendedReadingSelectionReason: overrides.recommendedReadingSelectionReason ?? overrides.whyItWon ?? "",
     runnerUpRecommendation: overrides.runnerUpRecommendation ?? null,
+    laterRecommendations: overrides.laterRecommendations ?? [],
     teachingCandidatesConsidered: overrides.teachingCandidatesConsidered ?? [],
     teachingCandidatesRejected: overrides.teachingCandidatesRejected ?? [],
     evidenceVsTeachingSeparation:
@@ -726,44 +730,33 @@ async function selectRoleBasedRecommendation(
     });
   }
 
-  const recommendation = recommendationFor(
-    {
-      candidate: best.survivor.candidate,
-      score: best.score,
-      relationScore: best.thesisTermMatches,
-      teachingScore: best.teachingSignalCount,
-      avoidPenalty: 0,
-      reasons: [`the fetched article ${best.reason}`, best.survivor.teachingFit.reason]
-    },
-    best.whyWorthYourTime,
-    best.readerTakeaway
-  );
+  const writeUp = (item: Stage2Judged) =>
+    recommendationFor(
+      {
+        candidate: item.survivor.candidate,
+        score: item.score,
+        relationScore: item.thesisTermMatches,
+        teachingScore: item.teachingSignalCount,
+        avoidPenalty: 0,
+        reasons: [`the fetched article ${item.reason}`, item.survivor.teachingFit.reason]
+      },
+      item.whyWorthYourTime,
+      item.readerTakeaway
+    );
+  const recommendation = writeUp(best);
   const whyItWon = `${best.survivor.candidate.title} became Recommended Reading because its fetched article body ${best.reason} — the strongest thesis-connected teaching artifact after Stage 2.`;
 
   // Written up now, at negligible cost (no extra fetch — the body is already
-  // in memory), so a same-day Editor's Pick collision can promote it later
-  // in digestService.ts without re-running Stage 2 (PR-30).
-  const runnerUp = judged[1] ?? null;
-  const runnerUpRecommendation = runnerUp
-    ? recommendationFor(
-        {
-          candidate: runnerUp.survivor.candidate,
-          score: runnerUp.score,
-          relationScore: runnerUp.thesisTermMatches,
-          teachingScore: runnerUp.teachingSignalCount,
-          avoidPenalty: 0,
-          reasons: [`the fetched article ${runnerUp.reason}`, runnerUp.survivor.teachingFit.reason]
-        },
-        runnerUp.whyWorthYourTime,
-        runnerUp.readerTakeaway
-      )
-    : null;
+  // in memory), so that when the issue already shows the winner, digestService.ts
+  // can promote the next one without re-running Stage 2 (PR-30).
+  const [runnerUpRecommendation = null, ...laterRecommendations] = judged.slice(1).map(writeUp);
 
   return baseLearningDebug({
     recommendation,
     recommendedReading: recommendation,
     recommendedReadingSelectionReason: whyItWon,
     runnerUpRecommendation,
+    laterRecommendations,
     teachingCandidatesConsidered: considered,
     teachingCandidatesRejected: rejected,
     whyItWon,

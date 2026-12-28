@@ -428,7 +428,7 @@ function repoKeyForResource(resource: { url: string; source: string }): string {
   return sourceFamilyForResource(resource);
 }
 
-function isSameArticle(left: Resource, right: Resource): boolean {
+function isSameArticle(left: Pick<Resource, "url" | "title">, right: Pick<Resource, "url" | "title">): boolean {
   return (
     normalizeUrl(left.url) === normalizeUrl(right.url) ||
     normalizeTitleForDedupe(left.title) === normalizeTitleForDedupe(right.title)
@@ -476,29 +476,37 @@ function isLearningRecommendationDuplicateOfEditorsPick(
 // On collision, prefer promoting runnerUpRecommendation (the second-ranked
 // Stage 2 candidate, already written up in learningRecommendation.ts at
 // negligible cost — no re-fetch needed) over omitting the section outright.
-// Omission remains the fallback when no runner-up exists, or when the
-// runner-up itself also collides with Editor's Pick (PR-30).
-function dedupeLearningRecommendationAgainstEditorsPick(
+// Omission remains the fallback when every other candidate collides as well
+// (PR-30). An article already shown as a card collides too: recommending it
+// again would only repeat it (PR-154).
+function dedupeLearningRecommendation(
   learningRecommendation: LearningRecommendationDebug,
-  editorsPick: Resource | null
+  editorsPick: Resource | null,
+  cards: readonly Resource[]
 ): LearningRecommendationDebug {
   const recommendation = learningRecommendation.recommendedReading;
-  if (!recommendation || !isLearningRecommendationDuplicateOfEditorsPick(recommendation, editorsPick)) {
-    return learningRecommendation;
-  }
+  const collisionOf = (item: LearningRecommendation) =>
+    isLearningRecommendationDuplicateOfEditorsPick(item, editorsPick)
+      ? "this issue's Editor's Pick"
+      : cards.some((card) => isSameArticle(card, item))
+        ? "one of this issue's cards"
+        : "";
+  const collision = recommendation && collisionOf(recommendation);
+  if (!recommendation || !collision) return learningRecommendation;
 
-  const runnerUp = learningRecommendation.runnerUpRecommendation;
-  if (runnerUp && !isLearningRecommendationDuplicateOfEditorsPick(runnerUp, editorsPick)) {
-    const promotedReason = `Promoted next-best Teaching candidate ("${runnerUp.title}") after the top pick ("${recommendation.title}") collided with this issue's Editor's Pick.`;
+  const { runnerUpRecommendation, laterRecommendations } = learningRecommendation;
+  const next = [runnerUpRecommendation, ...laterRecommendations].find((item) => item && !collisionOf(item));
+  if (next) {
+    const promotedReason = `Promoted next-best Teaching candidate ("${next.title}") after the top pick ("${recommendation.title}") collided with ${collision}.`;
     return {
       ...learningRecommendation,
-      recommendation: runnerUp,
-      recommendedReading: runnerUp,
+      recommendation: next,
+      recommendedReading: next,
       recommendedReadingSelectionReason: promotedReason
     };
   }
 
-  const nullReason = `Omitted: "${recommendation.title}" duplicates this issue's Editor's Pick — a single artifact does not fill both slots.`;
+  const nullReason = `Omitted: "${recommendation.title}" duplicates ${collision} — a single artifact does not fill both slots.`;
   return {
     ...learningRecommendation,
     recommendation: null,
@@ -926,7 +934,7 @@ function applyRepresentativeRenderingAssembly(
   }
 
   const recommendation =
-    learningRecommendation && dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, editorsPick).recommendedReading;
+    learningRecommendation && dedupeLearningRecommendation(learningRecommendation, editorsPick, supportingResources).recommendedReading;
   const displayed = [...(editorsPick ? [editorsPick] : []), ...supportingResources, ...(recommendation ? [recommendation] : [])];
   const carried =
     carriedAsWritten &&
@@ -1517,7 +1525,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         ranked.provider === "gemini" ? prepareCarriedSections(ranked.digest) : undefined,
         learningRecommendation
       );
-      learningRecommendation = dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, editorialAssembly.digest.editorsPick);
+      learningRecommendation = dedupeLearningRecommendation(learningRecommendation, editorialAssembly.digest.editorsPick, editorialAssembly.digest.resources);
       const editorialDigest = applyLearningRecommendation(applyLeadSignal(editorialAssembly.digest, leadSignal), learningRecommendation);
       console.log(`Step 7: LLM ranking/summarization completed (${editorialDigest.resources.length} selected).`);
 
@@ -1699,7 +1707,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         editorialRoles,
         false
       );
-      learningRecommendation = dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, fallbackAssembly.digest.editorsPick);
+      learningRecommendation = dedupeLearningRecommendation(learningRecommendation, fallbackAssembly.digest.editorsPick, fallbackAssembly.digest.resources);
       const fallbackDigest = applyLearningRecommendation(applyLeadSignal(fallbackAssembly.digest, leadSignal), learningRecommendation);
       console.log(`Daily digest mode: candidateFallback (${fallbackDigest.resources.length} resources).`);
 
