@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { z } from "zod";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
+import { bannedTerms, futureLookingWords, maxSignalSentences } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
 import { cleanText } from "./textUtils.js";
@@ -195,6 +196,17 @@ characters including spaces and punctuation.
 - directDesignSystemEvidence: Target 300 characters, absolute max 700.
 `;
 
+// What validateSectionContracts() rejects, built from the values it enforces so
+// the prompt and the check cannot drift apart (PR-40).
+const publicationContractGuidance = `
+Publication checks (text that breaks one of these is not published as written):
+- theSignal: at most ${maxSignalSentences} sentences, however long. No URLs.
+- nextWeekWatchlist: every item looks ahead and contains at least one of these words: ${futureLookingWords.join(", ")}.
+- These words and phrases never appear, in any capitalisation, in theSignal, supportingSignals, nextWeekWatchlist, summary, why_selected, expected_impact_on_workflow, why_it_matters_to_our_team or ignore_risk: ${bannedTerms.map((term) => `"${term}"`).join(", ")}.
+- They describe how this briefing is made, not what happened. When a sentence needs one, rewrite the sentence around the concrete thing (the article, the study, the example, the finding) instead of swapping in a synonym.
+- This list does not apply to title, source, url or directDesignSystemEvidence. Copy titles exactly.
+`;
+
 function todayIsoDate(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "UTC",
@@ -204,7 +216,8 @@ function todayIsoDate(): string {
   }).format(new Date());
 }
 
-function buildPrompt(candidates: CandidateResource[]): string {
+// Exported for testPrompt.ts.
+export function buildPrompt(candidates: CandidateResource[]): string {
   return `
 You are DS × AI Curator, an expert analyst focused exclusively on the intersection where Artificial Intelligence changes mature Design System work.
 
@@ -237,6 +250,7 @@ Replace generic summaries with editorial judgment. Explain what changed, why it 
 Never write "As Principal Design System Lead" or "I would".
 
 ${editorialVoiceGuidance}
+${publicationContractGuidance}
 
 Prioritize:
 - AI-assisted Design System workflows

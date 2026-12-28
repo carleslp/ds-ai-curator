@@ -58,7 +58,8 @@ export type SectionContractsDebug = {
   redundancyEnforcementLog: string[];
 };
 
-const bannedTerms = [
+// Exported so the generation prompt states the same list this file enforces.
+export const bannedTerms: readonly string[] = [
   "selected",
   "candidate",
   "evidence",
@@ -125,6 +126,27 @@ const bannedTerms = [
   "in title/snippet",
   "evidence in title/snippet"
 ];
+
+// Limits the ownership checks below enforce, exported for the same reason.
+export const maxSignalSentences = 2;
+export const futureLookingWords: readonly string[] = [
+  "watch",
+  "look",
+  "track",
+  "whether",
+  "when",
+  "if",
+  "until",
+  "ships",
+  "adopts",
+  "moves",
+  "starts",
+  "emerges",
+  "confirms",
+  "complicates",
+  "breaks"
+];
+const futureLookingPattern = new RegExp(`\\b(${futureLookingWords.join("|")})\\b`, "i");
 
 const stopWords = new Set([
   "the",
@@ -331,7 +353,7 @@ function watchlistText(watchlist: string[]): string {
 }
 
 function isFutureLooking(value: string): boolean {
-  return /\b(watch|look|track|whether|when|if|until|ships|adopts|moves|starts|emerges|confirms|complicates|breaks)\b/i.test(value);
+  return futureLookingPattern.test(value);
 }
 
 function supportingSignalsSurfaceTension(signals: string[]): boolean {
@@ -352,7 +374,7 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
     theSignal: sectionResult(
       digest.theSignal,
       [
-        { label: "At most two sentences (a thesis, not an article-by-article recap)", pass: sentenceCount(digest.theSignal) <= 2 },
+        { label: "At most two sentences (a thesis, not an article-by-article recap)", pass: sentenceCount(digest.theSignal) <= maxSignalSentences },
         { label: "No raw URL in the prose", pass: !/https?:\/\//i.test(digest.theSignal) }
       ],
       ["Answers what is newly true this week.", "Must stay abstract and avoid named artifacts."]
