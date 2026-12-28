@@ -18,6 +18,8 @@ export type CarriedSectionDebug = {
   // The Signal and Supporting Signals only: text removed because it cites an
   // article the issue does not show, with the name it cites. Part of `removed`.
   untraceable?: { text: string; cites: string }[];
+  // Supporting Signals only: set when the issue shows too few articles for them.
+  tooFewArticles?: { shown: number; needed: number };
 };
 
 type Named = { title: string; source: string };
@@ -170,6 +172,28 @@ export function dropUntraceableSignals(original: CarriedSections, displayed: rea
         status: supportingSignals.length === 0 ? "omitted" : "repaired",
         removed: [...before.removed, ...untraceable.map(({ text }) => text)],
         untraceable
+      }
+    }
+  };
+}
+
+export const minArticlesForSupportingSignals = 2;
+
+// With one article on show, supporting signals can only repeat it. They are
+// omitted, and what the model wrote stays in the debug output.
+export function omitSignalsWithoutSupport(carried: CarriedSections, shown: number): CarriedSections {
+  if (shown >= minArticlesForSupportingSignals || carried.supportingSignals.length === 0) return carried;
+  const before = carried.debug.supportingSignals;
+  return {
+    ...carried,
+    supportingSignals: [],
+    debug: {
+      ...carried.debug,
+      supportingSignals: {
+        ...before,
+        status: "omitted",
+        removed: [...before.removed, ...carried.supportingSignals],
+        tooFewArticles: { shown, needed: minArticlesForSupportingSignals }
       }
     }
   };

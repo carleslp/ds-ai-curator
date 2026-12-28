@@ -23,7 +23,7 @@ import {
   emptyEditorialBrief,
   type EditorialBrief
 } from "./editorialBrief.js";
-import { dropUntraceableSignals, prepareCarriedSections, type CarriedSections } from "./carriedSections.js";
+import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections, type CarriedSections } from "./carriedSections.js";
 import { validateSectionContracts, type SectionContractsDebug } from "./editorialContracts.js";
 import {
   applyEditorialWritingLayer,
@@ -924,10 +924,13 @@ function applyRepresentativeRenderingAssembly(
   const displayed = [...(editorsPick ? [editorsPick] : []), ...supportingResources, ...(recommendation ? [recommendation] : [])];
   const carried =
     carriedAsWritten &&
-    dropUntraceableSignals(
-      carriedAsWritten,
-      displayed,
-      selectionResult.selectedCandidates.filter(({ url }) => !displayed.some((item) => normalizeUrl(item.url) === normalizeUrl(url)))
+    omitSignalsWithoutSupport(
+      dropUntraceableSignals(
+        carriedAsWritten,
+        displayed,
+        selectionResult.selectedCandidates.filter(({ url }) => !displayed.some((item) => normalizeUrl(item.url) === normalizeUrl(url)))
+      ),
+      displayed.length
     );
 
   const contexts = buildEditorialContexts({
@@ -1557,18 +1560,18 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       // A model-written section with nothing publishable left is missing from
       // the issue (PR-41). That is not a clean run either.
       const carriedDebug = Object.entries(editorialAssembly.editorialWritingLayer.carriedSections ?? {});
-      for (const [section, { status, originalCheck, removed, untraceable = [] }] of carriedDebug) {
+      for (const [section, { status, originalCheck, removed, untraceable = [], tooFewArticles }] of carriedDebug) {
         if (status === "carried") continue;
         const failedChecks = originalCheck.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
         console.warn(
-          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`)].join("; ")}. ` +
+          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : [])].join("; ")}. ` +
             `Removed: ${JSON.stringify(removed)}`
         );
       }
       const omittedSections = carriedDebug.filter(([, { status }]) => status === "omitted").map(([section]) => section);
       const omittedReason =
         omittedSections.length > 0
-          ? `Section(s) omitted because the model's text failed the section contracts or cited articles the issue does not show: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections.`
+          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections.`
           : "";
       // Sections the writing layer replaced with a template on this live run.
       // supportingResources is left out: its "repair" is the same clean-up

@@ -408,9 +408,17 @@ const cited = await run();
 assert.ok(cited.html.includes(citing));
 omittedTitles = [accessibility.title];
 const uncited = await run();
-assert.ok(!uncited.html.includes(citing) && uncited.html.includes(ownSignals[0]));
 assert.deepEqual(uncited.result.editorialWritingLayer.carriedSections?.supportingSignals.untraceable, [{ text: citing, cites: "UX Collective" }]);
-assert.equal(uncited.result.degraded, false, "a trimmed section is recorded, as before, without degrading the run");
+// PR-132: one article is left, and signals about it alone only repeat it.
+assert.deepEqual(uncited.result.digest.supportingSignals, []);
+assert.ok(![citing, ...ownSignals, "Supporting Signals"].some((text) => uncited.html.includes(text)));
+const omittedSignals = uncited.result.editorialWritingLayer.carriedSections!.supportingSignals;
+assert.deepEqual([omittedSignals.status, omittedSignals.tooFewArticles], ["omitted", { shown: 1, needed: 2 }]);
+assert.deepEqual([...omittedSignals.removed].sort(), [...supportingSignals].sort(), "what the model wrote is kept in the debug output");
+assert.ok(!uncited.result.editorialWritingLayer.templatedSections.includes("supportingSignals"));
+assert.equal(uncited.result.degraded, true);
+assert.match(uncited.result.degradedReason, /too few articles.*supportingSignals/);
+assert.equal(dailyDigestStatusCode(uncited.result, false), 200);
 supportingSignals = ownSignals;
 omittedTitles = [];
 

@@ -177,6 +177,10 @@ assert.ok(sentPrompt.includes(claimRule) && quotedPrompt.includes(claimRule));
 assert.ok(quotedPrompt.includes(excerptLabel) && !sentPrompt.includes(excerptLabel));
 assert.deepEqual(sentCandidates(quotedPrompt)[0].sourceExcerpts, quoted.sourceExcerpts);
 
+// PR-132: three signals are not one claim in three wordings.
+assert.ok(sentPrompt.includes("Never write the same claim again in other words."));
+assert.ok(sentPrompt.includes("items that share a resource must each make a different claim and quote"));
+
 // PR-121: the input can hold several stories, and the model keeps the set coherent.
 assert.ok(sentPrompt.includes("Leave out one that is about something else, even a good one. theSignal must hold for the set you return."));
 

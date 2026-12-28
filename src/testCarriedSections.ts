@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { dropUntraceableSignals, prepareCarriedSections } from "./carriedSections.js";
+import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections } from "./carriedSections.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import { splitSentences } from "./editorialContracts.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
@@ -129,5 +129,11 @@ assert.equal(nothing.debug.supportingSignals.status, "omitted");
 const withoutSignals = applyEditorialWritingLayer({ ...digest, supportingSignals: [] }, contexts, null, nothing);
 assert.deepEqual(withoutSignals.digest.supportingSignals, []);
 assert.ok(!withoutSignals.editorialWritingLayer.templatedSections.includes("supportingSignals"));
+
+// PR-132: supporting signals need two articles on show.
+assert.equal(omitSignalsWithoutSupport(clean, 2), clean);
+const alone = omitSignalsWithoutSupport(clean, 1);
+assert.deepEqual([alone.supportingSignals, alone.theSignal], [[], clean.theSignal]);
+assert.deepEqual(alone.debug.supportingSignals.removed, digest.supportingSignals);
 
 console.log("Carried sections test passed.");
