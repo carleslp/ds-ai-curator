@@ -477,7 +477,7 @@ function feedLink(block: string, sourceUrl: string): string | undefined {
   return hrefLink ? absoluteUrl(hrefLink, sourceUrl) : undefined;
 }
 
-function parseFeedItems(xml: string, source: CuratedSource): UnscoredCandidateResource[] {
+export function parseFeedItems(xml: string, source: CuratedSource): UnscoredCandidateResource[] {
   const blocks = [
     ...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi),
     ...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/gi)
@@ -488,7 +488,10 @@ function parseFeedItems(xml: string, source: CuratedSource): UnscoredCandidateRe
       const title = textBetween(block, "title");
       const url = feedLink(block, source.url);
       const publishedDate =
-        textBetween(block, "pubDate") ?? textBetween(block, "published") ?? textBetween(block, "updated");
+        textBetween(block, "pubDate") ??
+        textBetween(block, "published") ??
+        textBetween(block, "dc:date") ??
+        textBetween(block, "updated");
       const rawSnippet =
         rawTextBetween(block, "description") ??
         rawTextBetween(block, "summary") ??

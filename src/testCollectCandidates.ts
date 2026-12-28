@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+import { parseFeedItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
 
 // PR-10: reject scraping artifacts (nav/breadcrumb fragments from HTML doc
 // pages) before they become candidates, using structural signals rather than
@@ -94,5 +94,11 @@ assert.equal(
   "v 19.2",
   "A card with no heading element should be unaffected by PR-11 and parse exactly as before."
 );
+
+// dc:date feeds (e.g. Sparkbox) must yield a dated item, not a blank date.
+const dcFeed = `<rss><channel><item><title>Design tokens in practice</title><link>https://example.com/a</link><dc:date>2026-12-15T09:00:00+00:00</dc:date><description>Body</description></item></channel></rss>`;
+const dcItems = parseFeedItems(dcFeed, { name: "T", url: "https://example.com/feed", kind: "rss", tier: "tier1", sourceScore: 5 } as never);
+assert.equal(dcItems.length, 1);
+assert.equal(dcItems[0].published_date, "2026-12-15T09:00:00+00:00");
 
 console.log("Collect candidates test passed.");
