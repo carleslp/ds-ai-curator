@@ -173,7 +173,7 @@ function renderCurationMode(trendSummary: string): string {
   if (!summary) return "";
 
   return `
-                    ${renderSectionLabel("Curation Mode")}
+                    ${renderSectionLabel("The Week")}
                     <div style="font-size:14px;color:${COLOR_DARK};line-height:1.7;${FONT_BODY}">
                       ${escapeHtml(summary)}
                     </div>`;
@@ -190,10 +190,10 @@ function renderEditorsPick(editorsPick: Resource | null): string {
   const whyItMatters = editorsPick.why_it_matters_to_our_team ? cleanText(editorsPick.why_it_matters_to_our_team) : "";
   const date = cleanText(editorsPick.published_date || editorsPick.date || "Recent");
   const detailRows = [
-    ["Why this is evidence", editorsPick.why_selected],
-    ["Expected impact on our workflow", editorsPick.expected_impact_on_workflow],
-    ["Who should read it", editorsPick.who_should_read],
-    ["Estimated reading time", editorsPick.estimated_reading_time]
+    ["Why it counts", editorsPick.why_selected],
+    ["What changes for us", editorsPick.expected_impact_on_workflow],
+    ["Best for", editorsPick.who_should_read],
+    ["Reading time", editorsPick.estimated_reading_time]
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
 
   return `
@@ -318,11 +318,11 @@ function renderSupportingSignals(signals: string[]): string {
                       .join("")}`;
 }
 
-function renderResourcesSection(resources: Resource[], resourceLabel: string): string {
+function renderResourcesSection(resources: Resource[]): string {
   if (resources.length === 0) return "";
 
   return `
-                    ${renderSectionLabel(`${resourceLabel} · supporting resources`)}
+                    ${renderSectionLabel("Also worth reading")}
                     <table width="100%" cellpadding="0" cellspacing="0" border="0">
                       ${renderResourceList(resources)}
                     </table>`;
@@ -373,8 +373,6 @@ function renderNextWeekWatchlist(nextWeekWatchlist: string[]): string {
 
 export function renderEmail(digest: Digest): string {
   const resources = digest.resources.slice(0, 5);
-  const resourceCount = digest.resources.length;
-  const resourceLabel = `${resourceCount} ${resourceCount === 1 ? "resource" : "resources"}`;
 
   const sections = [
     renderCurationMode(digest.trend_summary),
@@ -382,7 +380,7 @@ export function renderEmail(digest: Digest): string {
     renderEditorsPick(digest.editorsPick),
     renderLearningRecommendation(digest.learningRecommendation),
     renderSupportingSignals(digest.supportingSignals ?? digest.thisWeeksSignals),
-    renderResourcesSection(resources, resourceLabel),
+    renderResourcesSection(resources),
     renderSuggestedExperiment(digest.suggestedExperiment),
     renderTeamQuestions(digest.teamDiscussionQuestions),
     renderNextWeekWatchlist(digest.nextWeekWatchlist ?? [])

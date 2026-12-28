@@ -59,13 +59,14 @@ const html = renderEmail(withEditorialSections({
 }));
 
 assert.match(html, /Storybook release: v10\.5\.0-alpha\.7/);
+assert.doesNotMatch(html, /why this is evidence|expected impact on our workflow|who should read it|curation mode|supporting resources/i, "Reader-facing labels must use plain language.");
 assert.match(html, /Storybook AI docs for MCP component testing/i);
 assert.doesNotMatch(html, /&lt;h2|&lt;ul|&lt;li|data-hovercard|pull request metadata/i);
 assert.ok(
   html.indexOf("The Signal") < html.indexOf("Editor&#039;s Pick") &&
     html.indexOf("Editor&#039;s Pick") < html.indexOf("Supporting Signals") &&
-    html.indexOf("Supporting Signals") < html.indexOf("1 resource · supporting resources") &&
-    html.indexOf("1 resource · supporting resources") < html.indexOf("Suggested Experiment") &&
+    html.indexOf("Supporting Signals") < html.indexOf("Also worth reading") &&
+    html.indexOf("Also worth reading") < html.indexOf("Suggested Experiment") &&
     html.indexOf("Suggested Experiment") < html.indexOf("Questions for our Team") &&
     html.indexOf("Questions for our Team") < html.indexOf("Next Week Watchlist"),
   "Expected v4 editorial sections to render in the requested order."
