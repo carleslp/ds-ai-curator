@@ -2,6 +2,7 @@ import type { CandidateResource, SourceCategory } from "./collectCandidates.js";
 import { scoreEditorialCandidate, type EditorialScore } from "./editorialEngine.js";
 import { classifyCandidateTopics, type AiTopic, type DesignSystemTopic, type WorkflowTopic } from "./topicClassifier.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
+import { scoredRawText } from "./scoringText.js";
 import { hasAnyTerm } from "./termMatch.js";
 
 export type TopicGroup = "Storybook" | "Figma" | "AI Research" | "Enterprise Practice" | "Tooling" | "Other";
@@ -69,7 +70,7 @@ const aiResearchDesignSystemTopics: DesignSystemTopic[] = [
 ];
 
 function textForCandidate(candidate: CandidateResource): string {
-  return `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${candidate.rawText} ${candidate.directDesignSystemEvidence}`.toLowerCase();
+  return `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)} ${candidate.directDesignSystemEvidence}`.toLowerCase();
 }
 
 function hasAnyTopic<T extends string>(topics: T[], expected: T[]): boolean {

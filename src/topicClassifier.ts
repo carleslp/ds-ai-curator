@@ -1,6 +1,7 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
 import { hasDesignSystemAnchor, withoutNonDesignTokens } from "./designSystemAnchors.js";
+import { scoredRawText } from "./scoringText.js";
 import { hasAnyTerm } from "./termMatch.js";
 
 export type AiTopic =
@@ -101,7 +102,7 @@ const workflowTopicRules: TopicRule<WorkflowTopic>[] = [
 
 function textForClassification(candidate: Pick<CandidateResource, "title" | "source" | "url" | "snippet" | "rawText" | "cleanSummary">): string {
   return ` ${cleanText(
-    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.rawText} ${candidate.cleanSummary}`
+    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${scoredRawText(candidate.rawText)} ${candidate.cleanSummary}`
   ).toLowerCase()} `;
 }
 

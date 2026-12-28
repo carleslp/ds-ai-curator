@@ -1,6 +1,7 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
 import { hasDesignSystemAnchor, hasExplicitDesignSystemAnchor, withoutNonDesignTokens } from "./designSystemAnchors.js";
+import { scoredRawText } from "./scoringText.js";
 import { countMatchingTerms, hasAnyTerm } from "./termMatch.js";
 
 export type EditorialQualificationDecision = "qualified" | "rejected";
@@ -180,7 +181,7 @@ function clampScore(value: number): number {
 
 function candidateText(candidate: CandidateResource): string {
   return cleanText(
-    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${candidate.rawText} ${candidate.directDesignSystemEvidence}`
+    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)} ${candidate.directDesignSystemEvidence}`
   ).toLowerCase();
 }
 

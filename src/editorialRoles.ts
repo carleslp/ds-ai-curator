@@ -3,6 +3,7 @@ import type { EditorialQualification } from "./editorialQualification.js";
 import type { EditorialSelectionDecision } from "./editorialSelection.js";
 import type { TopicClassification } from "./topicClassifier.js";
 import { cleanText } from "./textUtils.js";
+import { scoredRawText } from "./scoringText.js";
 import { hasAnyTerm } from "./termMatch.js";
 
 export type EditorialRole =
@@ -83,7 +84,7 @@ function normalizeUrl(url: string): string {
 
 function textForCandidate(candidate: CandidateResource): string {
   return cleanText(
-    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${candidate.rawText} ${candidate.directDesignSystemEvidence}`
+    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)} ${candidate.directDesignSystemEvidence}`
   ).toLowerCase();
 }
 

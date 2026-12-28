@@ -1,6 +1,7 @@
 import { curatedSources, type CuratedSource } from "./sources.js";
 import { cleanText, decodeHtmlEntities, stripHtmlTags, summarizeReleaseText, truncateText } from "./textUtils.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
+import { scoredRawText } from "./scoringText.js";
 import { countMatchingTerms, hasAllTerms } from "./termMatch.js";
 
 export type SourceCategory = "Official" | "Practical" | "Talk" | "Community" | "Research" | "Social";
@@ -112,7 +113,7 @@ function clampScore(value: number): number {
 }
 
 function textForScoring(candidate: Pick<CandidateResource, "title" | "source" | "snippet" | "rawText">): string {
-  return ` ${candidate.title} ${candidate.source} ${candidate.snippet} ${candidate.rawText} `.toLowerCase();
+  return ` ${candidate.title} ${candidate.source} ${candidate.snippet} ${scoredRawText(candidate.rawText)} `.toLowerCase();
 }
 
 function clampAudienceValue(value: number): number {
@@ -129,7 +130,7 @@ function evidenceSentence(candidate: UnscoredCandidateResource, label: string, m
 }
 
 function directDesignSystemEvidenceFor(candidate: UnscoredCandidateResource): string {
-  const combined = ` ${candidate.title} ${candidate.snippet} ${candidate.rawText} `.toLowerCase();
+  const combined = ` ${candidate.title} ${candidate.snippet} ${scoredRawText(candidate.rawText)} `.toLowerCase();
   const title = candidate.title.toLowerCase();
   const evidenceRules: Array<{ label: string; terms: string[] }> = [
     { label: "Direct Design System anchor", terms: ["design system"] },

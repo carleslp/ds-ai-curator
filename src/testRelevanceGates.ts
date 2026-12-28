@@ -184,4 +184,16 @@ for (const title of [
   assert.equal(evaluateEditorialQualification(collected({ title })).qualificationDecision, "rejected", title);
 }
 
+// PR-95G: a long body must not add keyword matches from beyond its opening.
+const officeMove = { title: "We moved to a bigger office", snippet: "Photos from the new space and a word on the commute.", source: "Example Blog" };
+const filler = "The movers arrived early and the plants survived the trip. ".repeat(12);
+const longBody = `${officeMove.snippet} ${filler} Along the way we mention our design system, component library, design tokens, Storybook, Figma, governance, a workflow, an MCP agent and React docs.`;
+const officeShort = finalizeCandidates([raw(officeMove)], { allowDateless: true }).candidates[0];
+const officeLong = finalizeCandidates([{ ...(raw(officeMove) as object), rawText: longBody } as never], { allowDateless: true }).candidates[0];
+assert.equal(officeLong.relevanceScore, officeShort.relevanceScore, "A rambling body does not raise relevance.");
+assert.equal(evaluateEditorialQualification(officeLong).qualificationDecision, "rejected");
+assert.deepEqual(classifyCandidateTopics(officeLong), classifyCandidateTopics(officeShort));
+assert.equal(scoreEditorialCandidate(officeLong).totalScore, scoreEditorialCandidate(officeShort).totalScore);
+assert.equal(officeLong.rawText, longBody, "The full text still reaches the writer.");
+
 console.log("Relevance gates test passed.");
