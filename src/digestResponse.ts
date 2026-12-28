@@ -132,3 +132,19 @@ export function buildDailyDigestResponse(result: DailyDigestResult) {
     debug: buildDebugResponse(result)
   };
 }
+
+// PR-34: HTTP status for the daily-digest route. A degraded digest (provider
+// failover fell back to template/fallback sections) must not look like a
+// success to the caller (Make.com), so it gets 503 with the SAME full body —
+// telemetry included — unless the caller opts in with allowDegraded=1.
+export function isAllowDegraded(value: string | string[] | null | undefined): boolean {
+  const first = Array.isArray(value) ? value[0] : value;
+  return first === "1";
+}
+
+export function dailyDigestStatusCode(
+  result: Pick<DailyDigestResult, "degraded">,
+  allowDegraded: boolean
+): 200 | 503 {
+  return result.degraded === true && !allowDegraded ? 503 : 200;
+}

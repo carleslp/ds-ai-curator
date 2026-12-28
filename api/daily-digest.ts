@@ -1,9 +1,10 @@
 import { getDailyDigest } from "../src/digestService.js";
 import { checkDigestAuth } from "../src/auth.js";
-import { buildDailyDigestResponse } from "../src/digestResponse.js";
+import { buildDailyDigestResponse, dailyDigestStatusCode, isAllowDegraded } from "../src/digestResponse.js";
 
 type VercelRequest = {
   method?: string;
+  query?: Record<string, string | string[] | undefined>;
   headers?: Record<string, string | string[] | undefined>;
 };
 
@@ -30,5 +31,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
   const result = await getDailyDigest();
 
   response.setHeader("Cache-Control", "no-store");
-  response.status(200).json(buildDailyDigestResponse(result));
+  response
+    .status(dailyDigestStatusCode(result, isAllowDegraded(request.query?.allowDegraded)))
+    .json(buildDailyDigestResponse(result));
 }

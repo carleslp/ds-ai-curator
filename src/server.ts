@@ -1,7 +1,12 @@
 import http from "node:http";
 import { checkDigestAuth } from "./auth.js";
 import { getDailyDigest } from "./digestService.js";
-import { buildDailyDigestResponse, buildDebugResponse } from "./digestResponse.js";
+import {
+  buildDailyDigestResponse,
+  buildDebugResponse,
+  dailyDigestStatusCode,
+  isAllowDegraded
+} from "./digestResponse.js";
 
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -52,7 +57,11 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  jsonResponse(response, 200, buildDailyDigestResponse(result));
+  jsonResponse(
+    response,
+    dailyDigestStatusCode(result, isAllowDegraded(url.searchParams.get("allowDegraded"))),
+    buildDailyDigestResponse(result)
+  );
 });
 
 server.listen(port, host, () => {
