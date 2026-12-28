@@ -932,8 +932,17 @@ export function redactApiKey(text: string, apiKey?: string): string {
   return out;
 }
 
-export async function fetchWithSingleRetry(url: string, init: RequestInit): Promise<{ response: Response; retried: boolean }> {
-  const attempt = () => fetch(url, { ...init, signal: AbortSignal.timeout(llmTimeoutMs()) });
+// options.signal, when given, cancels a running attempt and prevents the retry.
+export async function fetchWithSingleRetry(
+  url: string,
+  init: RequestInit,
+  options: { signal?: AbortSignal } = {}
+): Promise<{ response: Response; retried: boolean }> {
+  const attempt = async () => {
+    options.signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(llmTimeoutMs());
+    return fetch(url, { ...init, signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout });
+  };
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 501)));
 
   let first: Response;

@@ -56,6 +56,34 @@ assert.equal(validateVerdict(raw(0, practice), item(0)).verdict, "keep");
 assert.equal(validateVerdict(raw(0, { ...practice, specificity: 3 }), item(0)).verdict, "borderline");
 assert.equal(validateVerdict(raw(0, { ...practice, dsSubstance: 3 }), item(0)).verdict, "borderline");
 
+// Score floor (PR-87): verified quotes cannot carry an item that is not about
+// design systems or not for this reader, whether "keep" or "borderline".
+const allOnes = { dsSubstance: 1, aiOrPracticeSubstance: 1, specificity: 1, audienceFit: 1 };
+for (const scores of [allOnes, { dsSubstance: 2 }, { audienceFit: 2 }]) {
+  for (const label of ["keep", "borderline"] as const) {
+    v = validateVerdict(raw(0, { ...scores, verdict: label }), item(0));
+    assert.equal(v.verdict, "reject", `${label} with ${JSON.stringify(scores)}`);
+    assert.match(v.downgradeReason ?? "", /below 3/);
+  }
+}
+assert.equal(validateVerdict(raw(0, { dsSubstance: 3, audienceFit: 3 }), item(0)).verdict, "keep", "3 is on the floor");
+assert.equal(validateVerdict(raw(0, { ...allOnes, verdict: "reject" }), item(0)).downgradeReason, undefined);
+
+// A title-only quote proves nothing (PR-87), even if the page repeats the title.
+const TITLE = "Design system tokens that agents can finally read";
+for (const body of ["An unrelated story about office chairs.", `${TITLE}. An unrelated story about office chairs.`]) {
+  v = validateVerdict(raw(0, { dsQuote: TITLE, aiQuote: TITLE }), item(0, { title: TITLE, body }));
+  assert.ok(!v.dsQuoteVerified && !v.aiQuoteVerified);
+  assert.equal(v.verdict, "borderline");
+}
+
+// Typography does not decide a match (PR-87); wording still does.
+const typographic = "The team\u2019s \u201ctoken\u201d map \u2014 v2\u20113 \u2014 now\u00a0ships with\u200b Storybook\u2026";
+const plain = `The team's "token" map - v2-3 - now ships with Storybook...`;
+assert.ok(validateVerdict(raw(0, { dsQuote: plain }), item(0, { body: typographic })).dsQuoteVerified);
+assert.ok(validateVerdict(raw(0, { dsQuote: typographic }), item(0, { body: plain })).dsQuoteVerified);
+assert.ok(!validateVerdict(raw(0, { dsQuote: plain.replace("ships", "shipped") }), item(0, { body: typographic })).dsQuoteVerified);
+
 // Trivially short quotes prove nothing; quotes cannot straddle two fields.
 assert.equal(validateVerdict(raw(0, { dsQuote: "token" }), item(0)).verdict, "borderline");
 assert.equal(
@@ -93,13 +121,10 @@ const urls = (list: { url: string }[]) => list.map(({ url }) => Number(url.split
 // 3 is unjudged; 99 is unknown and must never be added.
 const verdicts = [verdict(0, "reject"), verdict(1, "borderline"), verdict(2, "keep"), verdict(4, "keep"), verdict(99, "keep")];
 
-assert.deepEqual(urls(applyJudgeVerdicts(candidates, verdicts, "demote")), [2, 3, 4, 1, 0]);
-assert.deepEqual(urls(applyJudgeVerdicts(candidates, verdicts, "filter")), [2, 3, 4, 1]);
-assert.deepEqual(urls(applyJudgeVerdicts(candidates, [...verdicts].reverse(), "demote")), [2, 3, 4, 1, 0]);
+assert.deepEqual(urls(applyJudgeVerdicts(candidates, verdicts)), [2, 3, 4, 1]);
+assert.deepEqual(urls(applyJudgeVerdicts(candidates, [...verdicts].reverse())), [2, 3, 4, 1]);
 assert.deepEqual(urls(candidates), [0, 1, 2, 3, 4], "input is not mutated");
-for (const mode of ["demote", "filter"] as const) {
-  assert.deepEqual(applyJudgeVerdicts(candidates, [], mode), candidates, "no verdicts: unchanged");
-}
+assert.deepEqual(applyJudgeVerdicts(candidates, []), candidates, "no verdicts: unchanged");
 
 // --- PR-86: prompt ---
 
@@ -234,7 +259,7 @@ try {
     assert.ok(!JSON.stringify(telemetry).includes(KEY));
     assert.equal(logged.length, 1);
     assert.ok(!logged[0].includes(KEY));
-    assert.deepEqual(applyJudgeVerdicts(items, none, "filter"), items);
+    assert.deepEqual(applyJudgeVerdicts(items, none), items);
     return telemetry;
   };
 
@@ -252,6 +277,13 @@ try {
   const startedAt = Date.now();
   await assertFailedOpen(list(8), /time budget of 60 ms exceeded/, { timeBudgetMs: 60 });
   assert.ok(Date.now() - startedAt < 1000, "the budget is total, not per chunk");
+  assert.deepEqual(calls.map(({ init }) => init.signal!.aborted), [true, true], "in-flight requests are cancelled at the deadline");
+
+  // A deadline during the wait before a retry stops the retry (PR-87).
+  stub(() => new Response("busy", { status: 503 }));
+  await assertFailedOpen(list(1), /time budget of 60 ms exceeded/, { timeBudgetMs: 60 });
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  assert.deepEqual(calls.map(({ ids }) => ids.length), [1], "no request may start after the deadline");
 
   // HTTP timeout inside the shared helper (retried once, then rejected).
   process.env.GEMINI_TIMEOUT_MS = "20";
@@ -273,7 +305,7 @@ try {
   assert.equal(result.telemetry.rejected, 6);
   assert.equal(result.telemetry.itemsUnjudged, 2);
   assert.equal(logged.length, 1);
-  assert.deepEqual(urls(applyJudgeVerdicts(list(8), result.verdicts, "filter")), [6, 7]);
+  assert.deepEqual(urls(applyJudgeVerdicts(list(8), result.verdicts)), [6, 7]);
 
   // Omitted item stays unjudged; a repeated id resolves to the strictest verdict.
   stub(() => reply([raw(0), raw(0, { verdict: "reject" }), raw(0)]));

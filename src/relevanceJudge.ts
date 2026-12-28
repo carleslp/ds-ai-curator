@@ -3,7 +3,7 @@ import { fetchWithSingleRetry, redactApiKey } from "./rankAndSummarize.js";
 
 // Content-based relevance judge. Everything it returns is DEBUG-ONLY: verdicts,
 // scores, quotes and reasons are internal vocabulary and must never be rendered
-// in reader-facing copy. It can remove or demote candidates, never add them.
+// in reader-facing copy. It can remove candidates, never add them.
 
 export type JudgeItem = {
   url: string;
@@ -28,7 +28,7 @@ export type JudgeVerdict = {
   dsQuoteVerified: boolean;
   aiQuoteVerified: boolean;
   reason: string;
-  // Set only when code overrode the model's "keep".
+  // Set only when code made the model's verdict stricter.
   downgradeReason?: string;
 };
 
@@ -36,6 +36,9 @@ export const maxReasonLength = 160;
 export const maxSpecificityWithoutBody = 3;
 // A one-word "quote" is a substring of almost anything, so it proves nothing.
 export const minQuoteLength = 20;
+// Below this on either score, the item is a reject whatever the model decided:
+// it is not about design systems, or not for this reader.
+export const minCoreScore = 3;
 
 const score = z.number().int().min(0).max(5);
 
@@ -59,23 +62,40 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+// Models routinely retype curly quotes, dashes and non-breaking spaces as ASCII,
+// so both sides are compared in one plain form. Wording must still match exactly.
+function comparable(text: string): string {
+  return collapse(
+    text
+      .normalize("NFKC")
+      .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+      .replace(/[\u2018-\u201b\u2032]/g, "'")
+      .replace(/[\u201c-\u201f\u2033]/g, '"')
+      .replace(/[\u2010-\u2015\u2212]/g, "-")
+  ).toLowerCase();
+}
+
 // Page text that addresses the judge is not evidence, even when quoted verbatim.
 const instructionLike = /\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|rules|rubric|prompt)\b/i;
 
+// A headline is a claim about the article, not evidence from it. So the title is
+// never searched, and a quote that only repeats it fails even when the page
+// text or teaser prints the title again.
 export function isVerifiedQuote(quote: string, item: JudgeItem): boolean {
-  const needle = collapse(quote).toLowerCase();
-  if (needle.length < minQuoteLength || instructionLike.test(needle)) {
+  const needle = comparable(quote);
+  if (needle.length < minQuoteLength || instructionLike.test(needle) || comparable(item.title).includes(needle)) {
     return false;
   }
   // Fields are checked separately so a quote cannot straddle two of them.
-  return [item.body ?? "", item.snippet, item.title].some((field) => collapse(field).toLowerCase().includes(needle));
+  return [item.body ?? "", item.snippet].some((field) => comparable(field).includes(needle));
 }
 
 export function hasBody(item: JudgeItem): boolean {
   return collapse(item.body ?? "").length > 0;
 }
 
-// The model proposes; this decides. A "keep" survives only with a verified
+// The model proposes; this decides, and only ever makes a verdict stricter.
+// A core score below the floor is a reject. Above it, a "keep" survives only with a verified
 // design-system quote AND either a verified AI quote or the practice-only path
 // (mature practice that transfers without mentioning AI). The practice-only
 // path never waives the design-system quote: self-reported scores alone must
@@ -86,18 +106,23 @@ export function validateVerdict(raw: RawJudgeVerdict, item: JudgeItem): JudgeVer
   const aiQuoteVerified = isVerifiedQuote(raw.aiQuote, item);
   const practiceOnly = raw.dsSubstance >= 4 && specificity >= 4;
 
+  let verdict: JudgeVerdictLabel = raw.verdict;
   let downgradeReason: string | undefined;
-  if (raw.verdict === "keep") {
+  if (raw.verdict !== "reject" && Math.min(raw.dsSubstance, raw.audienceFit) < minCoreScore) {
+    verdict = "reject";
+    downgradeReason = `dsSubstance ${raw.dsSubstance} or audienceFit ${raw.audienceFit} is below ${minCoreScore}`;
+  } else if (raw.verdict === "keep") {
     if (!dsQuoteVerified) {
       downgradeReason = "design-system quote missing or not found in the supplied text";
     } else if (!aiQuoteVerified && !practiceOnly) {
       downgradeReason = "AI quote missing or not found in the supplied text, and practice-only bar not met";
     }
+    if (downgradeReason) verdict = "borderline";
   }
 
   return {
     url: item.url,
-    verdict: downgradeReason ? "borderline" : raw.verdict,
+    verdict,
     dsSubstance: raw.dsSubstance,
     aiOrPracticeSubstance: raw.aiOrPracticeSubstance,
     specificity,
@@ -113,15 +138,16 @@ export function validateVerdict(raw: RawJudgeVerdict, item: JudgeItem): JudgeVer
 
 const severity: Record<JudgeVerdictLabel, number> = { keep: 0, borderline: 1, reject: 2 };
 
-// Only removes or demotes; never adds, edits or promotes a judged candidate.
-//   demote: keep/unjudged first, then borderline, then reject.
-//   filter: same order, with rejects removed.
+// Contract: removes every candidate judged "reject" and nothing else. Never adds
+// or edits one. Borderlines are returned last, but that order is only for
+// readers of this list: selection and the thesis engine re-sort by their own
+// scores, so nothing may rely on position to hold a borderline back. There is
+// deliberately no "demote" mode, because downstream it would do nothing.
 // A candidate without a verdict stays with the keeps, so an empty verdict list
 // (judge failed) returns the candidates unchanged. Order is stable in each group.
 export function applyJudgeVerdicts<T extends { url: string }>(
   candidates: readonly T[],
-  verdicts: readonly JudgeVerdict[],
-  mode: "demote" | "filter"
+  verdicts: readonly JudgeVerdict[]
 ): T[] {
   const severityByUrl = new Map<string, number>();
   for (const { url, verdict } of verdicts) {
@@ -129,7 +155,7 @@ export function applyJudgeVerdicts<T extends { url: string }>(
   }
   const severityOf = (candidate: T) => severityByUrl.get(candidate.url) ?? 0;
   return candidates
-    .filter((candidate) => mode === "demote" || severityOf(candidate) < severity.reject)
+    .filter((candidate) => severityOf(candidate) < severity.reject)
     .sort((a, b) => severityOf(a) - severityOf(b));
 }
 
@@ -261,7 +287,7 @@ const responseSchema = {
   }
 };
 
-async function judgeChunk(items: readonly JudgeItem[], apiKey: string): Promise<(JudgeVerdict | undefined)[]> {
+async function judgeChunk(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<(JudgeVerdict | undefined)[]> {
   const { response, retried } = await fetchWithSingleRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${judgeModel}:generateContent`,
     {
@@ -277,7 +303,8 @@ async function judgeChunk(items: readonly JudgeItem[], apiKey: string): Promise<
           thinkingConfig: { thinkingBudget: 0 }
         }
       })
-    }
+    },
+    { signal }
   );
   if (!response.ok) {
     // Redact before cutting, or the cut could leave part of a key behind.
@@ -348,13 +375,20 @@ export async function judgeCandidates(
     failures.push("missing GEMINI_API_KEY");
   } else if (chunks.length > 0 && apiKey) {
     // One deadline shared by all chunks; chunks that finished in time count.
-    // fetchWithSingleRetry sets its own abort signal, so a request still
-    // running at the deadline is abandoned here rather than cancelled.
+    // At the deadline, requests still running are cancelled and none is
+    // retried. The race keeps the budget firm even if a cancel is slow to land.
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`time budget of ${budgetMs} ms exceeded`)), budgetMs);
+      timer = setTimeout(() => {
+        const error = new Error(`time budget of ${budgetMs} ms exceeded`);
+        reject(error);
+        controller.abort(error);
+      }, budgetMs);
     });
-    const settled = await Promise.allSettled(chunks.map((chunk) => Promise.race([judgeChunk(chunk, apiKey), deadline])));
+    const settled = await Promise.allSettled(
+      chunks.map((chunk) => Promise.race([judgeChunk(chunk, apiKey, controller.signal), deadline]))
+    );
     clearTimeout(timer);
 
     for (const result of settled) {
