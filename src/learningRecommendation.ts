@@ -551,8 +551,11 @@ function stage1MetadataShortlist(
       reject(`Skipped because its reader-facing role is ${assignment.primaryRole}, not Teaching.`);
       continue;
     }
-    if (assignment.primaryRole !== "Teaching") {
-      reject("Skipped because Recommended Reading requires Teaching as the primary role.");
+    // PR-159: a Practice essay may be Recommended Reading when it also has a
+    // reader-facing Teaching fit (checked above). Evidence and every other
+    // primary role stay out.
+    if (assignment.primaryRole !== "Teaching" && assignment.primaryRole !== "Practice") {
+      reject("Skipped because Recommended Reading requires Teaching (or Practice with a Teaching fit) as the primary role.");
       continue;
     }
     if (!qualifiedUrls.has(normalizeUrl(candidate.url))) {

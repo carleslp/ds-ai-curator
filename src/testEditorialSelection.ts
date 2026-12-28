@@ -341,6 +341,44 @@ for (const [label, result, reason] of [
   assert.equal(result.title, undefined, label);
   assert.match(result.rejected, reason, label);
 }
+// PR-159: a Practice-primary essay with a Teaching fit may be Recommended Reading.
+// Practice without a Teaching fit, and Evidence, stay out.
+const withRole = async (primaryRole: "Teaching" | "Practice" | "Evidence", teachingFit: boolean) => {
+  const roles = {
+    ...editorialRoles,
+    roleAssignments: editorialRoles.roleAssignments.map((assignment) =>
+      assignment.url === essayUrl
+        ? {
+            ...assignment,
+            primaryRole,
+            possibleEditorialRoles: teachingFit
+              ? assignment.possibleEditorialRoles
+              : assignment.possibleEditorialRoles.filter((role) => role.role !== "Teaching")
+          }
+        : assignment
+    )
+  };
+  const debug = await selectLearningRecommendation(
+    {
+      editorialBrief: roleLearningBrief,
+      thesis: null,
+      evidence: [],
+      qualifiedResources: roleFixtureCandidates,
+      editorialQualification: roleQualification.editorialQualification,
+      allResources: roleFixtureCandidates,
+      selectionDecisions: roleSelection.decisions,
+      editorialRoles: roles,
+      verifiedUrls: new Set([essayUrl])
+    },
+    { fetchArticleBody: async () => roleFixtureBodies[essayUrl] }
+  );
+  return { title: debug.recommendedReading?.title, rejected: debug.teachingCandidatesRejected.find(({ url }) => url === essayUrl)?.reason ?? "" };
+};
+assert.equal((await withRole("Practice", true)).title, "Who Are We Writing For Now?", "Practice essay with a Teaching fit is Recommended Reading");
+assert.equal((await withRole("Practice", false)).title, undefined, "Practice without a Teaching fit stays out");
+assert.match((await withRole("Practice", false)).rejected, /not Teaching/);
+assert.equal((await withRole("Evidence", true)).title, undefined, "Evidence stays out");
+assert.match((await withRole("Evidence", true)).rejected, /primary role/);
 const thesisInput = [
   candidate({
     title: "Reasoning for Mobile User Experience with LLM Agents",
