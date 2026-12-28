@@ -42,7 +42,7 @@ let supportingSignals = ownSignals;
 let rankDown = false;
 let theSignal = "Component contracts now decide whether agents reuse a system. Teams that write them down review less.";
 
-type Ranked = { title: string; source: string; url: string };
+type Ranked = { title: string; source: string; url: string; sourceExcerpts?: string[] };
 const sent = (): Ranked[] => rankPrompts.flatMap((prompt) => JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + 12)));
 
 const verdictsFor = (prompt: string) =>
@@ -103,6 +103,7 @@ async function run() {
     result,
     html,
     ranked: sent(),
+    prompt: rankPrompts.join(),
     debug: buildDebugResponse(result),
     pick: result.digest.editorsPick?.source ?? null,
     others: result.digest.resources.map(({ source }) => source)
@@ -208,6 +209,12 @@ assert.equal(unsigned.result.degraded, true);
 assert.match(unsigned.result.degradedReason, /theSignal/);
 omitted = [];
 theSignal = ownSignal;
+
+// --- Source excerpts (PR-123) ---
+
+// The model writes from the title, the teaser and the sentences the judge quoted.
+for (const { sourceExcerpts, title } of issue.ranked) assert.deepEqual(sourceExcerpts, [DS_QUOTE, AI_QUOTE], title);
+for (const internal of ["JUDGE-REASON", "dsQuote", "audienceFit"]) assert.ok(!issue.prompt.includes(internal), internal);
 
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);

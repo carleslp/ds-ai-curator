@@ -3,10 +3,12 @@ import type { EmptySelectionDebug } from "./emptySelectionGuard.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import type { ShortlistedCandidate } from "./shortlistBodies.js";
 import { fetchWithSingleRetry, redactApiKey } from "./rankAndSummarize.js";
+import { truncateText } from "./textUtils.js";
 
 // Content-based relevance judge. Everything it returns is DEBUG-ONLY: verdicts,
 // scores, quotes and reasons are internal vocabulary and must never be rendered
-// in reader-facing copy. It can remove candidates, never add them.
+// in reader-facing copy. One exception to debug-only: verifiedExcerpts() gives the
+// ranking model the article's own words as source material. It can remove candidates, never add them.
 
 export type JudgeItem = {
   url: string;
@@ -186,6 +188,20 @@ export function articleEvidenceUrls(verdicts: readonly JudgeVerdict[]): Set<stri
   const urls = new Set(verdicts.filter(proven).map(({ url }) => url));
   for (const v of verdicts) if (!proven(v)) urls.delete(v.url);
   return urls;
+}
+
+const maxExcerptChars = 300;
+
+// The quotes of an article the judge read and kept, for the ranking model. Only
+// quotes found in the text it was given. They are still third-party text: link
+// targets are dropped because the quote check does not compare them.
+export function verifiedExcerpts(verdicts: readonly JudgeVerdict[], url: string): string[] {
+  if (!articleEvidenceUrls(verdicts).has(url)) return [];
+  const own = verdicts.find((v) => v.url === url)!;
+  const quotes = [own.dsQuoteVerified ? own.dsQuote : "", own.aiQuoteVerified ? own.aiQuote : ""]
+    .map((quote) => truncateText(collapse(quote.replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1")), maxExcerptChars))
+    .filter(Boolean);
+  return [...new Set(quotes)];
 }
 
 //   off:     no judge call and no body fetch.

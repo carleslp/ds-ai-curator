@@ -33,7 +33,7 @@ delete process.env.OPENAI_API_KEY;
 delete process.env.BODY_FETCH_BUDGET_MS;
 delete process.env.RELEVANCE_JUDGE;
 
-type RankCandidate = { title: string; source: string; url: string };
+type RankCandidate = { title: string; source: string; url: string; sourceExcerpts?: string[] };
 let rankPrompts: string[] = [];
 let judgePrompts: string[] = [];
 let judgeDown = false;
@@ -440,7 +440,12 @@ for (const engine of ["true", "false"]) {
   assert.equal(dailyDigestStatusCode(read.result, false), 200);
   assert.ok(thinUrls.some((url) => read.html.includes(url)));
   assert.ok(read.result.editorialSelection.every(({ articleEvidence }) => articleEvidence));
-  assert.ok(!rankPrompts[0].includes(BODY_MARK), "bodies still stay out of the ranking prompt");
+  for (const { sourceExcerpts } of rankCandidates(rankPrompts[0])) {
+    assert.deepEqual(sourceExcerpts, [dsQuote, aiQuote], "the judge's verified quotes are sent (PR-123)");
+  }
+  assert.ok(!read.html.includes(dsQuote));
+  assert.ok(!rankPrompts[0].includes("for page"), "the rest of the body still stays out of the ranking prompt");
+  assert.ok(!JSON.stringify([read.result.digest, read.result.editorialSelection]).includes(BODY_MARK));
   assert.ok(rankCandidates(rankPrompts[0]).every((item) => !("worthYourTimeScore" in item)), "teaser scores are not sent for an article that was read");
   for (const internal of ["JUDGE-REASON", "article text, not in the teaser", "lead evidence", "evidence in title/snippet"]) {
     assert.ok(!read.html.toLowerCase().includes(internal.toLowerCase()), `reader copy must not contain "${internal}"`);

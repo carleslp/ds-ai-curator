@@ -71,7 +71,7 @@ import {
   type LearningRecommendation,
   type LearningRecommendationDebug
 } from "./learningRecommendation.js";
-import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, toJudgeItem, type JudgeDebug } from "./relevanceJudge.js";
+import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, toJudgeItem, verifiedExcerpts, type JudgeDebug } from "./relevanceJudge.js";
 import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
 import { truncateText } from "./textUtils.js";
 import {
@@ -1413,7 +1413,12 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
 
     try {
       console.log("Step 6: LLM ranking/summarization started.");
-      const ranked = await rankWithAvailableProvider(selectionResult.selectedCandidates, articleEvidence);
+      // On copies for the prompt only: nothing that scores or renders reads them.
+      const rankingInput = selectionResult.selectedCandidates.map((candidate) => {
+        const sourceExcerpts = articleEvidence.has(candidate.url) ? verifiedExcerpts(judge.verdicts, candidate.url) : [];
+        return sourceExcerpts.length > 0 ? { ...candidate, sourceExcerpts } : candidate;
+      });
+      const ranked = await rankWithAvailableProvider(rankingInput, articleEvidence);
       providerAttempts = ranked.providerAttempts;
       providerFailures = ranked.providerFailures;
       providerUsed = ranked.provider;

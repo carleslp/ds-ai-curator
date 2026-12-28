@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyJudgeVerdicts, buildJudgePrompt, judgeCandidates, validateVerdict, type JudgeItem, type JudgeVerdict, type RawJudgeVerdict } from "./relevanceJudge.js";
+import { applyJudgeVerdicts, buildJudgePrompt, judgeCandidates, validateVerdict, verifiedExcerpts, type JudgeItem, type JudgeVerdict, type RawJudgeVerdict } from "./relevanceJudge.js";
 
 const DS_QUOTE = "Our token pipeline publishes component metadata to Storybook.";
 const AI_QUOTE = "An MCP agent reads that metadata before generating React code.";
@@ -156,6 +156,24 @@ assert.deepEqual(urls(candidates), [0, 1, 2, 3, 4], "input is not mutated");
 assert.deepEqual(applyJudgeVerdicts(candidates, []), candidates, "no verdicts: unchanged");
 
 // --- PR-86: prompt ---
+
+// PR-123: only verified quotes of an article that was read and kept are passed on.
+{
+  const read = (overrides: Partial<RawJudgeVerdict>, page: Partial<JudgeItem> = {}) => {
+    const source = item(0, { bodyFetched: true, ...page });
+    return verifiedExcerpts([validateVerdict(raw(0, overrides), source)], source.url);
+  };
+  assert.deepEqual(read({}), [DS_QUOTE, AI_QUOTE]);
+  assert.deepEqual(read({ aiQuote: DS_QUOTE }), [DS_QUOTE], "a sentence is not sent twice");
+  assert.deepEqual(read({ aiQuote: "A sentence the page never contained at all.", specificity: 5, dsSubstance: 5 }), [DS_QUOTE]);
+  assert.deepEqual(read({ verdict: "reject" }), []);
+  assert.deepEqual(read({}, { bodyFetched: false }), [], "feed text is not the article");
+  const linked = `[Our token pipeline](https://x.example/anything) publishes component metadata to Storybook.`;
+  assert.deepEqual(read({ dsQuote: linked, aiQuote: "" , specificity: 5, dsSubstance: 5 }), [DS_QUOTE], "a link target is not checked, so it is not sent");
+  const long = `${DS_QUOTE} ${"It covers every state of every component. ".repeat(20)}`;
+  const [cut] = read({ dsQuote: long, aiQuote: "", specificity: 5, dsSubstance: 5 }, { body: long });
+  assert.ok(cut.startsWith(DS_QUOTE) && cut.length <= 300 && cut.endsWith("."));
+}
 
 const prompt = buildJudgePrompt([item(0), item(1, { body: undefined })]);
 for (const line of [
