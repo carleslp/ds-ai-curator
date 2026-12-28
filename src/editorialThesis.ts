@@ -229,6 +229,7 @@ function evidenceStrength(decision: EditorialSelectionDecision): number {
 
 function hasStrongDirectDesignSystemEvidence(candidate: CandidateResource, decision: EditorialSelectionDecision): boolean {
   return (
+    Boolean(decision.articleEvidence) ||
     candidate.directDesignSystemEvidence.trim().length > 0 ||
     decision.designSystemTopics.length > 0 ||
     decision.workflowTopics.length > 0 ||

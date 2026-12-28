@@ -42,9 +42,10 @@ const reaching: Article = {
   paragraphs: [
     "I have kept a journal of product decisions for years. With the move to LLM agents, that journal took a bigger form.",
     "An agent-native UI design process turned out to be a knowledge problem. The agent could reach every file and still not know which one was right.",
-    "Its UI design spec also had to move to the latest version of our design system.",
     "Consider what a colleague at the next desk tells you in one sentence, and an agent cannot ask.",
-    "The lesson is that access to a file says nothing about which decision in it still holds."
+    "The lesson is that access to a file says nothing about which decision in it still holds.",
+    // Past the opening 500 characters that selection reads, as on the day.
+    "Its UI design spec also had to move to the latest version of our design system."
   ]
 };
 const frost: Article = {
@@ -192,6 +193,23 @@ assert.ok(!ranked.some(({ url }) => url === checks.url));
 // A feed that prints only the teaser changes nothing.
 teaserFeeds = [checks.source];
 assert.match(decisionOn(await run(), checks).rejectionReason, /Monday Morning Test/);
+teaserFeeds = [];
+
+// --- The verified quote is the design-system evidence mission asks for (PR-152) ---
+
+const reachingDecision = decisionOn(issue, reaching);
+assert.equal(reachingDecision.editorialMissionMatch, true, "was: direct impact on mature Design System work was not strong enough");
+assert.equal(reachingDecision.rejectionReason, "");
+assert.ok(ranked.length > 0 && issue.html.includes(reaching.url), "it is about AI, so it gets a card");
+// Strict DS x AI: the judge read and kept a token library's patch notes, and they
+// still stay out, because they are not about AI.
+const releaseDecision = decisionOn(issue, styleDictionary);
+assert.equal(releaseDecision.articleEvidence, true);
+assert.equal(releaseDecision.editorialMissionMatch, false);
+assert.ok(!issue.html.includes(styleDictionary.url));
+// Without article evidence the teaser still has to show it.
+teaserFeeds = [reaching.source];
+assert.equal(decisionOn(await run(), reaching).editorialMissionMatch, false);
 teaserFeeds = [];
 
 report("Feed articles test passed.");

@@ -159,6 +159,10 @@ function hasAiTextSignal(text: string): boolean {
   );
 }
 
+function isAboutAi(text: string, score: EditorialScore, aiTopics: AiTopic[]): boolean {
+  return aiTopics.length > 0 || score.aiScore > 0 || hasAiTextSignal(text);
+}
+
 function uniqueReasons(reasons: string[]): string[] {
   return Array.from(new Set(reasons.filter(Boolean)));
 }
@@ -360,14 +364,16 @@ function hasAiResearchWorkflowConnection(
 function missionMatchFor(
   candidate: CandidateResource,
   score: EditorialScore,
-  topics: Pick<EditorialSelectionDecision, "designSystemTopics" | "workflowTopics" | "aiTopics">
+  topics: Pick<EditorialSelectionDecision, "designSystemTopics" | "workflowTopics" | "aiTopics">,
+  hasArticleEvidence: boolean
 ): Pick<EditorialSelectionDecision, "editorialMissionMatch" | "missionReason"> {
   const text = textForCandidate(candidate);
-  const hasAiRelevance =
-    topics.aiTopics.length > 0 ||
-    score.aiScore > 0 ||
-    hasAiTextSignal(text);
+  const hasAiRelevance = isAboutAi(text, score, topics.aiTopics);
+  // A keep rests on a verified sentence of the article that names something
+  // specific to design systems (validateVerdict). For an item about AI that is
+  // the direct evidence, whatever the teaser says.
   const hasDirectDesignSystemImpact =
+    (hasArticleEvidence && hasAiRelevance) ||
     candidate.directDesignSystemEvidence.trim().length > 0 ||
     (hasDesignSystemAnchor(text) &&
       (topics.designSystemTopics.length > 0 || topics.workflowTopics.length > 0 || score.workflowScore > 0));
@@ -404,8 +410,9 @@ function missionMatchFor(
 
 // The value, Monday Morning, score and topic checks count keywords in a title and
 // a teaser. A one-line teaser fails them whatever the article says, so article
-// evidence replaces them. Mission, Research, beginner, marketing, AI-in-Evidence
-// and direct Design System evidence are required either way.
+// evidence replaces them. For an item about AI it also is the direct Design System
+// evidence that mission asks for. Everything else about mission, and Research,
+// beginner, marketing and AI-in-Evidence, is required either way.
 function qualityRejection(
   candidate: CandidateResource,
   score: EditorialScore,
@@ -467,7 +474,12 @@ function qualityRejection(
     return "Skipped because it does not fit the target editorial mix: Storybook, Figma, AI Research, Enterprise Practice, or Tooling.";
   }
 
-  if (candidate.directDesignSystemEvidence.trim().length === 0 && score.designSystemScore < 8 && score.workflowScore < 8) {
+  if (
+    !(topics.articleEvidence && isAboutAi(text, score, topics.aiTopics)) &&
+    candidate.directDesignSystemEvidence.trim().length === 0 &&
+    score.designSystemScore < 8 &&
+    score.workflowScore < 8
+  ) {
     return "Skipped because direct Design System evidence was too weak for selection.";
   }
 
@@ -549,8 +561,8 @@ export function selectEditorialCandidates(
     const topics = classifyCandidateTopics(candidate);
     const editorialScore = scoreEditorialCandidate(candidate, candidates);
     const topicGroup = topicGroupFor(candidate, topics.aiTopics, topics.designSystemTopics, topics.workflowTopics);
-    const missionMatch = missionMatchFor(candidate, editorialScore, topics);
     const hasArticleEvidence = articleEvidence.has(candidate.url);
+    const missionMatch = missionMatchFor(candidate, editorialScore, topics, hasArticleEvidence);
     const teaserValue = editorialValueFor(candidate);
     const editorialValue =
       hasArticleEvidence && !teaserValue.editorialValueMatch

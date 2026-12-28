@@ -50,7 +50,7 @@ export const config = { maxDuration: 300 };
 
 - `off`: no judge call and no body fetch.
 - `shadow`: verdicts are recorded and do not change the issue.
-- `enforce`: rejected items are removed before selection. An item the judge kept after reading the article (the fetched page, or a whole post in the feed when the site refuses the page, as Medium does) no longer has to pass the checks that look for keywords in the teaser, nor the score and keyword checks on what the ranking model wrote about it. It still has to pass the mission check. If every item is rejected, `/api/daily-digest` returns 503 and Make sends nothing.
+- `enforce`: rejected items are removed before selection. An item the judge kept after reading the article (the fetched page, or a whole post in the feed when the site refuses the page, as Medium does) no longer has to pass the checks that look for keywords in the teaser, nor the score and keyword checks on what the ranking model wrote about it. It still has to pass the mission check, where the judge's verified design-system quote counts as the direct Design System evidence of an item about AI. If every item is rejected, `/api/daily-digest` returns 503 and Make sends nothing.
 
 `shadow` and `enforce` also read the publication date from each fetched page when the source gave none. An item that turns out older than `CURATOR_MAX_AGE_DAYS` is dropped. With `off` no page is fetched, so undated items stay undated and can be old.
 
