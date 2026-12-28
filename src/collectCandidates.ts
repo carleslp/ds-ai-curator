@@ -72,7 +72,7 @@ export type CandidateCollectionResult = {
   pipelineCounts: PipelineCounts;
 };
 
-type UnscoredCandidateResource = Omit<
+export type UnscoredCandidateResource = Omit<
   CandidateResource,
   | "relevanceScore"
   | "recencyScore"
@@ -349,7 +349,7 @@ export function calculateRecencyScore(publishedDate: string): number {
   return 1;
 }
 
-function scoreCandidate(candidate: UnscoredCandidateResource): CandidateResource {
+export function scoreCandidate(candidate: UnscoredCandidateResource): CandidateResource {
   const text = textForScoring(candidate);
   const directDsSignals = [
     "design system",
