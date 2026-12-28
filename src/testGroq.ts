@@ -210,6 +210,23 @@ for (const status of [400, 404]) {
   assert.ok(!("note" in (failover.result.providerAttempts.find(({ provider }) => provider === "groq") ?? {})), "no note when nothing was waited");
 }
 
+// PR-147: a 413 that names its limit puts "Limit N, Requested M" (and nothing
+// else of the body) in the failed attempt's note; the failure is recorded as usual.
+{
+  groqAnswer = () =>
+    new Response(
+      JSON.stringify({ error: { message: "Request too large for model `openai/gpt-oss-120b` on tokens per minute (TPM): Limit 8000, Requested 8179, please reduce your message size. secret-ish-detail" } }),
+      { status: 413 }
+    );
+  const tooBig = await run();
+  const attempt = tooBig.result.providerAttempts.find(({ provider }) => provider === "groq");
+  assert.equal(attempt?.status, "failed");
+  assert.equal(attempt?.note, "Limit 8000, Requested 8179");
+  assert.match(attempt?.error ?? "", /HTTP 413/);
+  assert.deepEqual(tooBig.result.providerFailures.map(({ provider }) => provider), ["gemini", "groq"]);
+  assert.equal(tooBig.result.degraded, true);
+}
+
 // Both down: the existing deterministic fallback, degraded, every failure kept.
 groqAnswer = () => new Response("upstream down", { status: 400 });
 const bothDown = await run();

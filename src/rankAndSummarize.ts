@@ -1328,6 +1328,10 @@ export async function callGroqJson(
     });
   const failure = async ({ response, retried }: { response: Response; retried: boolean }) => {
     const body = redactGroqSecrets(await response.text(), apiKey);
+    // PR-147: Groq's own "Limit N, Requested M" (numbers only) lets the owner
+    // calibrate the estimate. Nothing else from the body goes into the note.
+    const limits = /Limit\s+(\d+),\s*Requested\s+(\d+)/i.exec(body);
+    if ((response.status === 413 || response.status === 429) && limits) options.onNote?.(`Limit ${limits[1]}, Requested ${limits[2]}`);
     return {
       message: noted(`Groq request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body.slice(0, 300)}`),
       formatRefused: response.status === 400 && body.includes("response_format")
@@ -1367,6 +1371,9 @@ export async function callGroqJson(
 // PR-146: the budget is GROQ_TPM minus GROQ_RANKING_MARGIN. The answer's reserve
 // is not subtracted: Groq's size check counts the prompt, and the answer is paced
 // through the rolling window by the limiter (see groqRankingReserve).
+// PR-147: the estimate is an estimate. Over the budget but within 1.25 x GROQ_TPM
+// the request is sent anyway (a real 413 becomes a recorded provider failure).
+export const groqSoftRefusalFactor = 1.25;
 const groqTrimmedFieldChars = 240;
 const groqRankingMinReserve = 2000;
 
@@ -1394,7 +1401,10 @@ export function fitGroqRankingPrompt(
   candidates: readonly CandidateResource[],
   articleRead: ReadonlySet<string> | undefined,
   budgetTokens: number,
-  systemChars: number
+  systemChars: number,
+  // PR-147: above this the prompt is refused before sending; between the budget
+  // and this it is sent with a note and Groq decides.
+  refuseAboveTokens: number = Math.floor(groqTpm() * groqSoftRefusalFactor)
 ): { candidates: CandidateResource[]; notes: string[]; estimate: number } {
   const size = (list: readonly CandidateResource[]) => estimateTokens(systemChars + buildPrompt([...list], articleRead).length);
   const original = size(candidates);
@@ -1428,15 +1438,16 @@ export function fitGroqRankingPrompt(
     steps.push(`passed ${list.length} of ${total} candidates (the lowest-ranked were left out)`);
   }
   const estimate = size(list);
-  if (estimate > budgetTokens) {
+  if (estimate > refuseAboveTokens) {
     throw new Error(
-      `Groq ranking prompt too large for Groq free tier (${estimate} est tokens): the budget is ${budgetTokens} (GROQ_TPM ${groqTpm()} minus GROQ_RANKING_MARGIN ${groqRankingMargin()})${steps.length > 0 ? `, and that is after trimming (${steps.join("; ")})` : ""}; not sent.`
+      `Groq ranking prompt too large for Groq free tier (${estimate} est tokens): the budget is ${budgetTokens} (GROQ_TPM ${groqTpm()} minus GROQ_RANKING_MARGIN ${groqRankingMargin()}) and the refusal limit ${refuseAboveTokens} (${groqSoftRefusalFactor} x GROQ_TPM)${steps.length > 0 ? `, and that is after trimming (${steps.join("; ")})` : ""}; not sent.`
     );
   }
   const notes =
     steps.length > 0
       ? [`trimmed the Groq prompt to fit GROQ_TPM ${groqTpm()} (est ${original} -> ${estimate} tokens, budget ${budgetTokens}): ${steps.join("; ")}`]
       : [];
+  if (estimate > budgetTokens) notes.push(`sent above the estimated budget (${estimate} est vs ${budgetTokens}); Groq decides`);
   return { candidates: list, notes, estimate };
 }
 

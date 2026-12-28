@@ -1104,9 +1104,9 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   // Groq is a failover only: reached solely because every primary provider
   // configured above has failed (the no-primary case threw earlier).
   if (groqApiKey()) {
+    const groqNotes: string[] = [];
     try {
       console.log("Falling back to failover provider: Groq.");
-      const groqNotes: string[] = [];
       const result = await rankAndSummarizeWithGroq(
         filteredCandidates,
         articleRead,
@@ -1131,7 +1131,12 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
       lastError = error;
       const message = getErrorMessage(error);
       console.error(`Groq ranking failed: ${message}`);
-      providerAttempts.push({ provider: "groq", status: "failed", error: message });
+      providerAttempts.push({
+        provider: "groq",
+        status: "failed",
+        error: message,
+        ...(groqNotes.length > 0 ? { note: groqNotes.join("; ") } : {})
+      });
       providerFailures.push({ provider: "groq", error: message, ...schemaValidationDetailFrom(error) });
     }
   }

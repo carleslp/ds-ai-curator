@@ -155,14 +155,30 @@ const many = Array.from({ length: 40 }, (_, index) => withExcerpts(index + 1));
   assert.ok(logged().some((line) => line.includes(`passed ${seen.length} of 40`)));
 }
 
-// Cannot fit even with the lead alone: failed, clearly, and nothing is sent.
+// PR-147: a lead that cannot fit the budget even alone. Up to 1.25 x GROQ_TPM it
+// is still sent, with a note (Groq decides; a real 413 is an ordinary recorded
+// failure); beyond that it is refused before sending, with the existing error.
 {
-  const fatLead = [candidate(1, { rawText: "x".repeat(200), snippet: "s", cleanSummary: "s" })];
-  process.env.GROQ_TPM = "6500";
+  const lead = [candidate(1, { rawText: "x".repeat(200), snippet: "s", cleanSummary: "s" })];
+  process.env.GROQ_TPM = "1000000";
+  const { notes: none } = await groq(lead);
+  assert.deepEqual(none, []);
+  const E = sentEstimate(sent[0]);
+
+  process.env.GROQ_TPM = String(Math.floor(E / 1.1)); // estimate is ~1.1 x GROQ_TPM
+  const tpm = Number(process.env.GROQ_TPM);
+  assert.ok(E > tpm - 500 && E <= tpm * 1.25, "fixture sits above the budget, within 1.25 x");
+  const { notes: soft } = await groq(lead);
+  assert.equal(sent.length, 1, "sent anyway");
+  assert.equal(candidatesIn(sent[0].prompt).length, 1);
+  assert.equal(soft.length, 1);
+  assert.ok(soft[0].includes(`sent above the estimated budget (${E} est vs ${tpm - 500}); Groq decides`), soft[0]);
+
+  process.env.GROQ_TPM = String(Math.floor(E / 1.4)); // 1.4 x: refused
   resetGroqLimiter();
   sent = [];
   await assert.rejects(
-    () => rankAndSummarizeWithGroq(fatLead, undefined),
+    () => rankAndSummarizeWithGroq(lead, undefined),
     /prompt too large for Groq free tier \(\d+ est tokens\)/
   );
   assert.equal(sent.length, 0, "not sent");
