@@ -11,10 +11,7 @@ const tier2 = 2;
 const tier3 = 3;
 
 export const curatedSources: CuratedSource[] = [
-  { name: "Figma Blog", url: "https://www.figma.com/blog/feed/", kind: "rss", tier: tier1, sourceScore: 5 },
-  { name: "Storybook Blog", url: "https://storybook.js.org/blog/rss.xml", kind: "rss", tier: tier1, sourceScore: 5 },
   { name: "Storybook Releases", url: "https://github.com/storybookjs/storybook/releases.atom", kind: "rss", tier: tier1, sourceScore: 5 },
-  { name: "Tokens Studio Blog", url: "https://tokens.studio/blog/rss.xml", kind: "rss", tier: tier1, sourceScore: 5 },
   { name: "Style Dictionary Releases", url: "https://github.com/amzn/style-dictionary/releases.atom", kind: "rss", tier: tier1, sourceScore: 5 },
   { name: "Adobe React Spectrum Releases", url: "https://github.com/adobe/react-spectrum/releases.atom", kind: "rss", tier: tier1, sourceScore: 5 },
   { name: "GitHub Design Engineering", url: "https://github.blog/category/engineering/", kind: "html", tier: tier1, sourceScore: 5 },
@@ -45,7 +42,6 @@ export const curatedSources: CuratedSource[] = [
   { name: "Femke.design", url: "https://www.femke.design/", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "TLDR Design", url: "https://tldr.tech/design", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Lenny's Newsletter", url: "https://www.lennysnewsletter.com/", kind: "html", tier: tier2, sourceScore: 4 },
-  { name: "Nielsen Norman Group AI UX", url: "https://www.nngroup.com/topic/artificial-intelligence/", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "CSS-Tricks", url: "https://css-tricks.com/", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Chrome Developers", url: "https://developer.chrome.com/blog", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "React Blog", url: "https://react.dev/blog", kind: "html", tier: tier2, sourceScore: 4 },
@@ -69,7 +65,6 @@ export const curatedSources: CuratedSource[] = [
   { name: "Vercel", url: "https://vercel.com/blog", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "GitHub Blog", url: "https://github.blog/changelog/", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Microsoft Developer Blog", url: "https://devblogs.microsoft.com/", kind: "html", tier: tier2, sourceScore: 4 },
-  { name: "Adobe Blog", url: "https://blog.adobe.com/en/topics/experience-design", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Cursor", url: "https://cursor.com/changelog", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Windsurf", url: "https://windsurf.com/changelog", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "GitHub Copilot", url: "https://github.blog/changelog/label/copilot/", kind: "html", tier: tier2, sourceScore: 4 },
@@ -78,7 +73,6 @@ export const curatedSources: CuratedSource[] = [
   { name: "Vercel AI SDK", url: "https://ai-sdk.dev/docs", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "LangGraph", url: "https://blog.langchain.com/tag/langgraph/", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "CrewAI", url: "https://www.crewai.com/blog", kind: "html", tier: tier2, sourceScore: 4 },
-  { name: "AutoGen", url: "https://microsoft.github.io/autogen/stable/blog/", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "OpenHands", url: "https://github.com/All-Hands-AI/OpenHands/releases", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Browser Use", url: "https://github.com/browser-use/browser-use/releases", kind: "html", tier: tier2, sourceScore: 4 },
   { name: "Playwright MCP", url: "https://github.com/microsoft/playwright-mcp/releases", kind: "html", tier: tier2, sourceScore: 4 }
