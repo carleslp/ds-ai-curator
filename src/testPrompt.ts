@@ -8,7 +8,7 @@ import {
   unsupportedIntensifiers,
   validateSectionContracts
 } from "./editorialContracts.js";
-import { buildPrompt, rankAndSummarizeWithGemini } from "./rankAndSummarize.js";
+import { buildPrompt, rankAndSummarizeWithGemini, rankAndSummarizeWithOpenAI } from "./rankAndSummarize.js";
 
 // PR-40: the model must be told what the section contracts reject. The prompt
 // has to carry every banned term and limit in one rules block, not merely
@@ -154,5 +154,30 @@ for (const { title, source } of fixtures) {
 }
 assert.equal(names.match(/^  - /gm)?.length, fixtures.length, "Only titles in the input may be listed.");
 assert.ok(!block.includes(fixtures[0].title), "Names come from the input, not from fixed text.");
+
+// PR-105: the issue date is the server's UTC date, whatever the model writes.
+const isToday = (date: string) => [Date.now(), Date.now() - 60_000].some((time) => new Date(time).toISOString().slice(0, 10) === date);
+const realOpenAIKey = process.env.OPENAI_API_KEY;
+process.env.GEMINI_API_KEY = "test-key";
+process.env.OPENAI_API_KEY = "test-key";
+try {
+  for (const date of ["2026-03-08", "", null, undefined]) {
+    const text = JSON.stringify({ ...mockedDigest, date });
+    globalThis.fetch = (async () =>
+      Response.json({
+        candidates: [{ content: { parts: [{ text }] } }],
+        object: "response",
+        output: [{ type: "message", content: [{ type: "output_text", text }] }]
+      })) as typeof fetch;
+    for (const rank of [rankAndSummarizeWithGemini, rankAndSummarizeWithOpenAI]) {
+      const { digest } = await rank(fixtures);
+      assert.ok(isToday(digest.date), `${rank.name}: a model date of ${date} gave ${digest.date}`);
+    }
+  }
+} finally {
+  globalThis.fetch = realFetch;
+  if (realKey === undefined) delete process.env.GEMINI_API_KEY;
+  if (realOpenAIKey === undefined) delete process.env.OPENAI_API_KEY;
+}
 
 console.log(`Prompt test passed (${bannedTerms.length} banned terms present).`);

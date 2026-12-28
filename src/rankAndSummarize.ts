@@ -91,7 +91,9 @@ const RankedResourceSchema = z.object({
 });
 
 const RankedDigestSchema = z.object({
-  date: z.string().min(1),
+  // Never read: toPublicDigest() dates the issue from the server clock. Any
+  // value is accepted, so a bad one cannot fail the run either.
+  date: z.unknown(),
   trend_summary: z.string().max(900),
   theSignal: z.string().min(1).max(1000),
   supportingSignals: z.array(z.string().min(1)).length(3),
@@ -556,7 +558,8 @@ function cleanOptionalText(value: string | undefined): string | undefined {
 
 function toPublicDigest(rankedDigest: RepairedRankedDigest): Digest {
   return withEditorialSections({
-    date: rankedDigest.date,
+    // Not rankedDigest.date: a live run came back dated nine months ago.
+    date: todayIsoDate(),
     trend_summary: rankedDigest.trend_summary,
     theSignal: rankedDigest.theSignal,
     supportingSignals: rankedDigest.supportingSignals,
