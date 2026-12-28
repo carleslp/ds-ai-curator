@@ -37,10 +37,15 @@ let judgeDown = false;
 let rankDown = false;
 // Titles the mocked judge rejects; it keeps everything else.
 let rejectedTitles: string[] = [];
+// Titles the mocked ranking model leaves out of its answer.
+let omittedTitles: string[] = [];
 let pageResponse: (index: number) => Response | Promise<Response> = () => new Response("", { status: 404 });
 
+const rankCandidates = (prompt: string): RankCandidate[] =>
+  JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + "Candidates:\n".length));
+
 function rankReply(prompt: string): string {
-  const candidates: RankCandidate[] = JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + "Candidates:\n".length));
+  const candidates = rankCandidates(prompt);
   return JSON.stringify({
     date: "2026-12-28",
     trend_summary: "Contracts replace prose.",
@@ -48,7 +53,7 @@ function rankReply(prompt: string): string {
     supportingSignals: ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."],
     nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."],
     needsMoreSources: false,
-    resources: candidates.map(({ title, source, url }, index) => ({
+    resources: candidates.filter(({ title }) => !omittedTitles.includes(title)).map(({ title, source, url }, index) => ({
       title, source, url,
       type: "Article",
       published_date: "2026-12-20",
@@ -305,5 +310,48 @@ rejectedTitles = [];
 const beforeJudge = await crashAt("Step 3:");
 assert.equal(beforeJudge.result.mode, "cachedDigest");
 assert.ok(shown(beforeJudge).length > 0);
+
+// --- Model omissions (PR-90) ---
+
+// An item the model leaves out stays out, instead of coming back as a stock card.
+const STOCK_TEXT = "Worth reviewing because it connects to components";
+setMode("off");
+process.env.RECOMMENDED_READING_FETCH_BODIES = "false";
+for (const [engine, ranked] of [["true", 2], ["false", 1]] as const) {
+  const complete = await run(engine);
+  assert.deepEqual(complete.debug.omittedByModel, []);
+  const sent = rankCandidates(rankPrompts[0]);
+  assert.equal(sent.length, ranked, `fixture: items ranked with THESIS_ENGINE=${engine}`);
+  for (const { title, url } of sent) {
+    omittedTitles = [title];
+    const omitted = await run(engine);
+    assert.equal(omitted.result.mode, "liveGemini");
+    assert.deepEqual(omitted.debug.omittedByModel, [{ title, url }]);
+    assert.ok(!omitted.html.includes(url) && !omitted.html.includes(title), `${title} must stay out`);
+    assert.ok(!omitted.html.includes(STOCK_TEXT));
+    if (engine === "true" && title === lead.title) {
+      // The next item takes the Pick in the model's words, not the lead's.
+      assert.equal(omitted.result.digest.editorsPick?.summary, "Team 0 replaced prose guidance with testable contracts.");
+    }
+    omittedTitles = [];
+    assert.equal(shown(omitted).length, ranked - 1, "the other items still ship");
+  }
+}
+
+// The model leaves out everything: no cards at all, and no crash.
+omittedTitles = everything;
+const allOmitted = await run();
+assert.equal(allOmitted.result.mode, "liveGemini");
+assert.deepEqual(shown(allOmitted), []);
+assert.ok(!allOmitted.html.includes(STOCK_TEXT));
+omittedTitles = [];
+
+// Without a model answer the fallback still builds its own cards.
+rankDown = true;
+const built = await run();
+assert.equal(built.result.mode, "candidateFallback");
+assert.ok(shown(built).length > 0);
+assert.deepEqual(built.debug.omittedByModel, []);
+rankDown = false;
 
 process.stdout.write("Judge wiring test passed.\n");

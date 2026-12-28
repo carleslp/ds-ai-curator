@@ -88,6 +88,7 @@ export function buildDebugResponse(result: DailyDigestResult) {
     resourceDrops: result.resourceDrops,
     bodyFetch: result.bodyFetch,
     judge: result.judge,
+    omittedByModel: result.omittedByModel,
     editorialWritingLayer: result.editorialWritingLayer,
     resourceCardIntegrity: result.resourceCardIntegrity,
     supportingResourceRanking: result.supportingResourceRanking,

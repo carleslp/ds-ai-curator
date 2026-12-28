@@ -213,6 +213,9 @@ export type DailyDigestResult = {
   bodyFetch: BodyFetchTelemetry;
   // Relevance judge verdicts and health. Debug-only.
   judge: JudgeDebug;
+  // Items sent to the model that it left out of its answer. They stay out of the
+  // issue. Items dropped for a schema violation are in resourceDrops instead.
+  omittedByModel: { title: string; url: string }[];
   thesisEngineEnabled: boolean;
   thesisLedgerEnabled: boolean;
   thesisLedgerEntryCount: number;
@@ -804,15 +807,18 @@ function qualifiesAsEditorsPick(
 function applyRepresentativeRenderingAssembly(
   digest: Digest,
   selectionResult: EditorialSelectionResult,
-  representativeLeadEvidence: SignalEvidence | null,
-  representativeSupportingEvidence: SignalEvidence[],
+  plannedLeadEvidence: SignalEvidence | null,
+  plannedSupportingEvidence: SignalEvidence[],
   leadSignal: CandidateSignal | null,
-  narrativeExtraction: NarrativeExtraction,
-  editorialBrief: EditorialBrief,
+  plannedNarrative: NarrativeExtraction,
+  plannedBrief: EditorialBrief,
   editorialRoles: EditorialRoleDebug,
+  // On a live run the model decides what ships: an item it left out is not
+  // rebuilt with stock text. Without a model answer, cards are built here.
+  isLiveRun: boolean,
   carried?: CarriedSections
 ): { digest: Digest } & EditorialWritingLayerDebug {
-  if (!representativeLeadEvidence) {
+  if (!plannedLeadEvidence) {
     // THESIS_ENGINE off: the pick was chosen from digest.resources and is still
     // in it, so the email would show that article twice (PR-68). Only the
     // article itself goes; others from the same source stay.
@@ -836,7 +842,7 @@ function applyRepresentativeRenderingAssembly(
       return applySelectionMetadataToResource(existing, decisionMap.get(url));
     }
 
-    const candidate = candidateByUrl.get(url);
+    const candidate = isLiveRun ? undefined : candidateByUrl.get(url);
     if (candidate) {
       return applySelectionMetadataToResource(candidateToResource(candidate), decisionMap.get(url));
     }
@@ -844,7 +850,17 @@ function applyRepresentativeRenderingAssembly(
     return null;
   }
 
-  const leadCandidate = resourceForEvidence(representativeLeadEvidence) ?? digest.editorsPick;
+  // An omitted item must not lend its claims to another item's card either, so
+  // its evidence is left out of everything below.
+  const isPublished = (evidence: SignalEvidence) => resourceForEvidence(evidence) !== null;
+  const representativeLeadEvidence = isPublished(plannedLeadEvidence) ? plannedLeadEvidence : null;
+  const representativeSupportingEvidence = plannedSupportingEvidence.filter(isPublished);
+  // These two sentences describe the lead item and become the Pick's summary.
+  // With the lead left out, the Pick is another item and keeps its own summary.
+  const narrativeExtraction = representativeLeadEvidence ? plannedNarrative : { ...plannedNarrative, leadProof: "" };
+  const editorialBrief = representativeLeadEvidence ? plannedBrief : { ...plannedBrief, leadEvidence: "" };
+
+  const leadCandidate = (representativeLeadEvidence && resourceForEvidence(representativeLeadEvidence)) ?? digest.editorsPick;
   const leadQualifies = Boolean(leadCandidate) && qualifiesAsEditorsPick(leadCandidate as Resource, decisionMap, editorialRoles);
   // Omit (null) when nothing qualifies as a lead reading — the section
   // disappears rather than featuring a release note or a pure proof artifact.
@@ -1120,6 +1136,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
   let bodyFetch: BodyFetchTelemetry = emptyBodyFetchTelemetry();
   const judgeMode = judgeModeFromEnv();
   let judge: JudgeDebug = { mode: judgeMode, status: "off", removedUrls: [], verdicts: [], telemetry: null };
+  let omittedByModel: DailyDigestResult["omittedByModel"] = [];
   // Items the judge removed. No later path may bring one back.
   let judgeRemoved = new Set<string>();
   const synthesisDebug = (
@@ -1141,6 +1158,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     | "resourceDrops"
     | "bodyFetch"
     | "judge"
+    | "omittedByModel"
   > => ({
     usableProviderCount,
     providerWarning,
@@ -1154,7 +1172,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     resourceRepairs,
     resourceDrops,
     bodyFetch,
-    judge
+    judge,
+    omittedByModel
   });
 
   console.log(`Provider config: OPENAI_API_KEY exists? ${hasOpenAIKey}`);
@@ -1349,6 +1368,15 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       synthesisMode = ranked.synthesisMode;
       resourceRepairs = ranked.resourceRepairs;
       resourceDrops = ranked.resourceDrops;
+      const answeredUrls = new Set(
+        [...ranked.digest.resources, ...resourceDrops].map(({ url }) => (url ? normalizeUrl(url) : ""))
+      );
+      omittedByModel = selectionResult.selectedCandidates
+        .filter(({ url }) => !answeredUrls.has(normalizeUrl(url)))
+        .map(({ title, url }) => ({ title, url }));
+      if (omittedByModel.length > 0) {
+        console.warn(`Left out by the model, not re-added: ${omittedByModel.map(({ title }) => title).join("; ")}`);
+      }
       const editorialAssembly = applyRepresentativeRenderingAssembly(
         applyWorkflowImpactEditorsPick(withEditorialSections(ranked.digest), selectionResult),
         selectionResult,
@@ -1358,6 +1386,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         narrativeExtraction,
         editorialBrief,
         editorialRoles,
+        true,
         ranked.provider === "gemini" ? prepareCarriedSections(ranked.digest) : undefined
       );
       learningRecommendation = dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, editorialAssembly.digest.editorsPick);
@@ -1531,7 +1560,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         leadSignal,
         narrativeExtraction,
         editorialBrief,
-        editorialRoles
+        editorialRoles,
+        false
       );
       learningRecommendation = dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, fallbackAssembly.digest.editorsPick);
       const fallbackDigest = applyLearningRecommendation(applyLeadSignal(fallbackAssembly.digest, leadSignal), learningRecommendation);
