@@ -12,6 +12,7 @@
     "test:ledger": "npm run build && node dist/src/testThesisLedger.js",
     "test:selection": "npm run build && node dist/src/testEditorialSelection.js",
     "test:collect": "npm run build && node dist/src/testCollectCandidates.js",
+    "test:llm": "npm run build && node dist/src/testLlmHttp.js",
     "test:contracts": "npm run build && node dist/src/testEditorialContracts.js",
     "test:auth": "npm run build && node dist/src/testAuth.js",
     "test:degraded": "npm run build && node dist/src/testDegradedGate.js",

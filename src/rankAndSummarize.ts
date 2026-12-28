@@ -851,7 +851,9 @@ export async function rankAndSummarizeWithOpenAI(candidates: CandidateResource[]
     throw new Error("Missing OPENAI_API_KEY environment variable.");
   }
 
-  const client = new OpenAI({ apiKey });
+  // PR-35: bounded timeout + a single SDK-level retry (SDK retries only on
+  // connection errors, 408/409/429 and 5xx; never on other 4xx).
+  const client = new OpenAI({ apiKey, timeout: llmTimeoutMs(), maxRetries: 1 });
   const response = await client.responses.create({
     model: openAIModel,
     input: buildPrompt(candidates),
@@ -870,6 +872,39 @@ export async function rankAndSummarizeWithOpenAI(candidates: CandidateResource[]
   return { digest: toPublicDigest(rankedDigest), resourceRepairs, resourceDrops };
 }
 
+// PR-35: timeout + exactly one retry (300-800ms jitter) for the Gemini HTTP
+// call. The retry happens inside a single provider attempt, so
+// providerAttempts/providerFailures keep their existing one-entry-per-provider
+// shape; a retried failure is flagged in the error message text.
+export function llmTimeoutMs(): number {
+  const parsed = Number(process.env.GEMINI_TIMEOUT_MS);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 25000;
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status <= 599);
+}
+
+export async function fetchWithSingleRetry(url: string, init: RequestInit): Promise<{ response: Response; retried: boolean }> {
+  const attempt = () => fetch(url, { ...init, signal: AbortSignal.timeout(llmTimeoutMs()) });
+  const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 501)));
+
+  let first: Response;
+  try {
+    first = await attempt();
+  } catch {
+    // Network error or timeout: retry once.
+    await jitter();
+    return { response: await attempt(), retried: true };
+  }
+  if (isRetryableStatus(first.status)) {
+    await first.text().catch(() => undefined);
+    await jitter();
+    return { response: await attempt(), retried: true };
+  }
+  return { response: first, retried: false };
+}
+
 export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]): Promise<RankAndSummarizeResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -877,7 +912,7 @@ export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]
     throw new Error("Missing GEMINI_API_KEY environment variable.");
   }
 
-  const response = await fetch(
+  const { response, retried } = await fetchWithSingleRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`,
     {
       method: "POST",
@@ -893,7 +928,7 @@ export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]
   );
 
   if (!response.ok) {
-    throw new Error(`Gemini request failed with HTTP ${response.status}: ${await response.text()}`);
+    throw new Error(`Gemini request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${await response.text()}`);
   }
 
   const payload = await response.json();
