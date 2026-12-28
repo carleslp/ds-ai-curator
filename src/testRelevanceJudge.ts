@@ -160,14 +160,14 @@ assert.deepEqual(applyJudgeVerdicts(candidates, []), candidates, "no verdicts: u
 // PR-123: only verified quotes of an article that was read and kept are passed on.
 {
   const read = (overrides: Partial<RawJudgeVerdict>, page: Partial<JudgeItem> = {}) => {
-    const source = item(0, { bodyFetched: true, ...page });
+    const source = item(0, { bodyIsArticle: true, ...page });
     return verifiedExcerpts([validateVerdict(raw(0, overrides), source)], source.url);
   };
   assert.deepEqual(read({}), [DS_QUOTE, AI_QUOTE]);
   assert.deepEqual(read({ aiQuote: DS_QUOTE }), [DS_QUOTE], "a sentence is not sent twice");
   assert.deepEqual(read({ aiQuote: "A sentence the page never contained at all.", specificity: 5, dsSubstance: 5 }), [DS_QUOTE]);
   assert.deepEqual(read({ verdict: "reject" }), []);
-  assert.deepEqual(read({}, { bodyFetched: false }), [], "feed text is not the article");
+  assert.deepEqual(read({}, { bodyIsArticle: false }), [], "a teaser is not the article");
   const linked = `[Our token pipeline](https://x.example/anything) publishes component metadata to Storybook.`;
   assert.deepEqual(read({ dsQuote: linked, aiQuote: "" , specificity: 5, dsSubstance: 5 }), [DS_QUOTE], "a link target is not checked, so it is not sent");
   const long = `${DS_QUOTE} ${"It covers every state of every component. ".repeat(20)}`;

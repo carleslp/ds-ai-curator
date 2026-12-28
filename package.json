@@ -26,6 +26,7 @@
     "test:judge": "npm run build && node dist/src/testRelevanceJudge.js",
     "test:wiring": "npm run build && node dist/src/testJudgeWiring.js",
     "test:depth": "npm run build && node dist/src/testIssueDepth.js",
+    "test:feed": "npm run build && node dist/src/testFeedArticles.js",
     "test:dryrun": "npm run build && node dist/src/testDryRun.js",
     "test:groq": "npm run build && node dist/src/testGroq.js",
     "test:groqbudget": "npm run build && node dist/src/testGroqLimiter.js && node dist/src/testGroqPrompt.js",

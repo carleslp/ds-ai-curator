@@ -47,7 +47,7 @@ function recordedVerdict(item: LiveItem): JudgeVerdict {
   const { dsQuoteVerified, aiQuoteVerified, ...raw } = live;
   return validateVerdict(
     { id: 0, ...raw },
-    { ...item, published_date: "", body: page.join("\n"), bodyFetched: !/no body/.test(live.reason) }
+    { ...item, published_date: "", body: page.join("\n"), bodyIsArticle: !/no body/.test(live.reason) }
   );
 }
 // The other 14 verdicts were not captured. These are ASSUMPTIONS, with a
@@ -56,7 +56,7 @@ function assumedVerdict(item: LiveItem, verdict: "keep" | "reject"): JudgeVerdic
   const quote = "Placeholder sentence about a design system, not a real quote.";
   return validateVerdict(
     { id: 0, verdict, dsSubstance: 4, aiOrPracticeSubstance: 4, specificity: 4, audienceFit: 4, dsQuote: quote, aiQuote: "", reason: "assumed" },
-    { ...item, published_date: "", body: quote, bodyFetched: true }
+    { ...item, published_date: "", body: quote, bodyIsArticle: true }
   );
 }
 

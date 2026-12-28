@@ -18,8 +18,9 @@ export type JudgeItem = {
   published_date: string;
   snippet: string;
   body?: string;
-  // True only when body is the fetched page. Long feed text also fills body.
-  bodyFetched?: boolean;
+  // True when body is the article: the fetched page, or a whole post from the
+  // feed. False for a long teaser, which also fills body.
+  bodyIsArticle?: boolean;
 };
 
 export type JudgeVerdictLabel = "keep" | "borderline" | "reject";
@@ -35,7 +36,7 @@ export type JudgeVerdict = {
   aiQuote: string;
   dsQuoteVerified: boolean;
   aiQuoteVerified: boolean;
-  // Whether the judge had the fetched article, not just feed text.
+  // Whether the judge had the article itself, not just a teaser.
   articleRead: boolean;
   reason: string;
   // Set only when code made the model's verdict stricter.
@@ -153,7 +154,7 @@ export function validateVerdict(raw: RawJudgeVerdict, item: JudgeItem): JudgeVer
     aiQuote: raw.aiQuote,
     dsQuoteVerified,
     aiQuoteVerified,
-    articleRead: Boolean(item.bodyFetched) && hasBody(item),
+    articleRead: Boolean(item.bodyIsArticle) && hasBody(item),
     reason: collapse(raw.reason).slice(0, maxReasonLength),
     ...(downgradeReason ? { downgradeReason } : {})
   };
@@ -218,7 +219,7 @@ export function verifiedExcerpts(verdicts: readonly JudgeVerdict[], url: string)
 //   off:     no judge call and no body fetch.
 //   shadow:  verdicts are recorded and nothing else changes.
 //   enforce: rejects are removed before selection, and a keep based on the
-//            fetched article replaces selection's teaser-keyword checks.
+//            article itself replaces selection's teaser-keyword checks.
 export type JudgeMode = "off" | "shadow" | "enforce";
 
 export function judgeModeFromEnv(): JudgeMode {
@@ -242,6 +243,15 @@ export type JudgeDebug = {
 // Some feeds publish the whole post. Text this long is more than the 280-character
 // teaser, so it can stand in for a page that could not be fetched.
 const minFeedBodyChars = 500;
+// Medium refuses page requests (HTTP 403) but puts the whole post in its feed.
+// Teasers are a few hundred characters or end in a cut or a link to the rest.
+const minFeedArticleChars = 1500;
+const cutShort = /(?:…|\.\.\.|\[…\]|\b(?:continue reading|read (?:more|the full|the rest)|keep reading)\b[^.!?]{0,120})[\s.»→\])]*$/i;
+
+export function isWholeFeedPost(rawText: string): boolean {
+  const text = collapse(rawText);
+  return text.length >= minFeedArticleChars && !cutShort.test(text);
+}
 
 // Our own scores, category and evidence label are left out on purpose: the judge
 // must not be influenced by the keyword path it checks.
@@ -254,7 +264,7 @@ export function toJudgeItem({ candidate, articleBody }: ShortlistedCandidate): J
     published_date: candidate.published_date,
     snippet: candidate.snippet,
     ...(body ? { body } : {}),
-    ...(articleBody ? { bodyFetched: true } : {})
+    ...(articleBody || isWholeFeedPost(candidate.rawText) ? { bodyIsArticle: true } : {})
   };
 }
 

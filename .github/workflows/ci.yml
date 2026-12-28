@@ -31,6 +31,7 @@ jobs:
       - run: npm run test:wiring
       - run: npm run test:live
       - run: npm run test:depth
+      - run: npm run test:feed
       - run: npm run test:groq
       - run: npm run test:gates
       - run: npm run test:selection
