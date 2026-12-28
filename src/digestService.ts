@@ -365,7 +365,7 @@ export function buildSubject(date: string): string {
 function createEmergencyFallbackDigest(): Digest {
   return withEditorialSections({
     date: todayIsoDate(),
-    trend_summary: "Curation mode unavailable: trusted sources could not return relevant mature-DS AI signals today.",
+    trend_summary: "No source returned a strong enough signal for design-system teams this week, so this issue is intentionally short.",
     resources: []
   });
 }
