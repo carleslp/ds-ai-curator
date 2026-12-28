@@ -19,6 +19,7 @@
     "test:carried": "npm run build && node dist/src/testCarriedSections.js",
     "test:pick": "npm run build && node dist/src/testEditorsPickDedupe.js",
     "test:bench": "npm run build && node dist/src/testRelevanceBenchmark.js",
+    "test:gates": "npm run build && node dist/src/testRelevanceGates.js",
     "test:prompt": "npm run build && node dist/src/testPrompt.js",
     "test:body": "npm run build && node dist/src/testArticleBody.js",
     "test:judge": "npm run build && node dist/src/testRelevanceJudge.js",

@@ -444,16 +444,13 @@ const evidenceBeforeSelectionResult = selectEditorialThesis([
   })
 ]);
 
-assert.ok(
-  evidenceBeforeSelectionResult.leadSignal,
-  "THESIS_ENGINE=true should promote Evidence from the qualified candidate pool even when final selection would reject a Monday-empty item."
-);
+// PR-90G: selection's rejection stands. This item fails the Monday Morning Test,
+// so it must not come back as the lead through Evidence promotion.
+assert.equal(evidenceBeforeSelectionResult.leadSignal, null, "An item selection rejected must not become the Lead Signal.");
 assert.equal(evidenceBeforeSelectionResult.evidencePromotionInputCount, 1);
-assert.equal(evidenceBeforeSelectionResult.promotedEvidenceCount, 1);
-assert.equal(evidenceBeforeSelectionResult.evidenceSetSummary.evidenceCount, 1);
-assert.equal(evidenceBeforeSelectionResult.selectionResult.selectedCandidates.length, 1);
-assert.equal(evidenceBeforeSelectionResult.selectionResult.selectedCandidates[0].url, "https://example.com/ai-design-token-semantics");
-assert.equal(evidenceBeforeSelectionResult.leadSignal.evidence[0].resourceRef.url, "https://example.com/ai-design-token-semantics");
+assert.equal(evidenceBeforeSelectionResult.promotedEvidenceCount, 0);
+assert.equal(evidenceBeforeSelectionResult.selectionResult.selectedCandidates.length, 0);
+assert.match(evidenceBeforeSelectionResult.evidencePromotionRejections[0].reason, /rejected by editorial selection/);
 
 const audienceRankingResult = selectEditorialCandidates([
   candidate({
@@ -500,45 +497,47 @@ assert.ok(audienceSelected.readerValue >= 90, "Selected debug should expose read
 assert.ok(audienceSelected.learningValue >= 90, "Selected debug should expose learningValue.");
 assert.match(audienceSelected.rankingExplanation, /Practical source.*Reader value/i);
 
+// The release fixtures mention a migration workflow because Evidence must now
+// pass editorial selection first (PR-90G); these tests cover grouping penalties.
 const diversityResult = selectEditorialThesis([
   candidate({
     title: "Storybook release: v10.5.0-alpha.1",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.1",
     source: "Storybook Releases",
-    snippet: "Storybook AI MCP preset metadata for component docs.",
-    cleanSummary: "Storybook AI MCP preset metadata for component docs.",
+    snippet: "Storybook AI MCP preset metadata for component docs. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI MCP preset metadata for component docs. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.2",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.2",
     source: "Storybook Releases",
-    snippet: "Storybook AI CLI MCP passthrough for component docs.",
-    cleanSummary: "Storybook AI CLI MCP passthrough for component docs.",
+    snippet: "Storybook AI CLI MCP passthrough for component docs. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI CLI MCP passthrough for component docs. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.3",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.3",
     source: "Storybook Releases",
-    snippet: "Storybook component manifest docgen for AI-readable docs.",
-    cleanSummary: "Storybook component manifest docgen for AI-readable docs.",
+    snippet: "Storybook component manifest docgen for AI-readable docs. Ships with a migration workflow.",
+    cleanSummary: "Storybook component manifest docgen for AI-readable docs. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.4",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.4",
     source: "Storybook Releases",
-    snippet: "Storybook AI MCP component metadata for documentation automation.",
-    cleanSummary: "Storybook AI MCP component metadata for documentation automation.",
+    snippet: "Storybook AI MCP component metadata for documentation automation. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI MCP component metadata for documentation automation. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.5",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.5",
     source: "Storybook Releases",
-    snippet: "Storybook AI MCP component docs updates.",
-    cleanSummary: "Storybook AI MCP component docs updates.",
+    snippet: "Storybook AI MCP component docs updates. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI MCP component docs updates. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
@@ -578,40 +577,40 @@ const releaseClusterResult = selectEditorialThesis([
     title: "Storybook release: v10.5.0-alpha.1",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.1",
     source: "Storybook Releases",
-    snippet: "Storybook AI MCP preset metadata for component docs.",
-    cleanSummary: "Storybook AI MCP preset metadata for component docs.",
+    snippet: "Storybook AI MCP preset metadata for component docs. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI MCP preset metadata for component docs. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.2",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.2",
     source: "Storybook Releases",
-    snippet: "Storybook AI CLI MCP passthrough for component docs.",
-    cleanSummary: "Storybook AI CLI MCP passthrough for component docs.",
+    snippet: "Storybook AI CLI MCP passthrough for component docs. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI CLI MCP passthrough for component docs. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.3",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.3",
     source: "Storybook Releases",
-    snippet: "Storybook component manifest docgen for AI-readable docs.",
-    cleanSummary: "Storybook component manifest docgen for AI-readable docs.",
+    snippet: "Storybook component manifest docgen for AI-readable docs. Ships with a migration workflow.",
+    cleanSummary: "Storybook component manifest docgen for AI-readable docs. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.4",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.4",
     source: "Storybook Releases",
-    snippet: "Storybook AI MCP component metadata for documentation automation.",
-    cleanSummary: "Storybook AI MCP component metadata for documentation automation.",
+    snippet: "Storybook AI MCP component metadata for documentation automation. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI MCP component metadata for documentation automation. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   }),
   candidate({
     title: "Storybook release: v10.5.0-alpha.5",
     url: "https://github.com/storybookjs/storybook/releases/tag/v10.5.0-alpha.5",
     source: "Storybook Releases",
-    snippet: "Storybook AI MCP component metadata and docgen updates for component documentation automation.",
-    cleanSummary: "Storybook AI MCP component metadata and docgen updates for component documentation automation.",
+    snippet: "Storybook AI MCP component metadata and docgen updates for component documentation automation. Ships with a migration workflow.",
+    cleanSummary: "Storybook AI MCP component metadata and docgen updates for component documentation automation. Ships with a migration workflow.",
     directDesignSystemEvidence: "MCP and Storybook anchor evidence in title/snippet."
   })
 ]);

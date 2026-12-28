@@ -423,6 +423,10 @@ function promoteCandidatesToEvidence(
 } {
   const promotedEvidence: EvidenceCandidate[] = [];
   const evidencePromotionRejections: EvidencePromotionRejection[] = [];
+  // Only what selection accepted may become Evidence. Compare against
+  // qualifiedCandidates rather than decision.rejectionReason: selection also
+  // writes the topic-diversity skip there, and those items are acceptable.
+  const acceptedUrls = new Set(selectionResult.qualifiedCandidates.map((candidate) => candidate.url));
 
   for (const candidate of candidatePool) {
     const decision = decisionForCandidate(candidate, selectionResult.decisions);
@@ -436,7 +440,9 @@ function promoteCandidatesToEvidence(
       continue;
     }
 
-    const rejectionReason = evidencePromotionRejectionReason(candidate, decision);
+    const rejectionReason = acceptedUrls.has(candidate.url)
+      ? evidencePromotionRejectionReason(candidate, decision)
+      : `Not promoted: rejected by editorial selection. ${decision.rejectionReason}`.trim();
     if (rejectionReason) {
       evidencePromotionRejections.push({
         title: candidate.title,

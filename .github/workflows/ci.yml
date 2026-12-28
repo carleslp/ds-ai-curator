@@ -29,6 +29,7 @@ jobs:
       - run: npm run test:body
       - run: npm run test:judge
       - run: npm run test:wiring
+      - run: npm run test:gates
       # Deliberately NOT run in CI:
       #   test:email    - needs network access
       #   test:sanitize - needs network access
