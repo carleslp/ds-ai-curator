@@ -1,0 +1,1440 @@
+{
+  "_meta": {
+    "description": "Offline relevance benchmark fixture for DS x AI Curator. Items are SYNTHETIC approximations of what real feeds and scraped pages in this niche look like; titles, snippets and URLs are illustrative, not real articles.",
+    "labelling": "Hand-labelled by an AI assistant (Claude) as a proxy for a Principal design-system designer (Figma/Storybook/React/React Native, enterprise). Labels are judgement calls and need owner review before being treated as ground truth.",
+    "referenceDate": "2026-12-20T09:00:00Z",
+    "referenceDateNote": "published_date values are relative to referenceDate; the benchmark shifts them so item ages stay constant when the benchmark is run later.",
+    "labels": {
+      "keep": "substantive DS/design-engineering content with AI/automation/agent/design-to-code/token/governance angle, mature DS practice with transferable depth, or release notes with direct DS impact",
+      "reject": "marketing, beginner content, generic AI news, listicles, lookalike substring hits, UI trivia, nav/footer links, job posts, unrelated product launches",
+      "borderline": "genuinely arguable; reported but excluded from every metric"
+    },
+    "tags": {
+      "adversarial": "reject that contains DS keywords or substrings superficially",
+      "tricky": "keep that uses few obvious DS/AI keywords",
+      "nav": "navigation/footer pollution",
+      "substring": "substring false-positive (agent in reagent, api in capital, ...)"
+    }
+  },
+  "items": [
+    {
+      "id": "r001",
+      "title": "Storybook release: v9.1.0",
+      "source": "Storybook Releases",
+      "url": "https://github.com/storybookjs/storybook/releases/tag/storybook-release-v9-1-0",
+      "published_date": "2026-12-16T22:00:00.000Z",
+      "snippet": "Adds an MCP addon so coding agents can read component manifests and story metadata. Vitest addon runs a11y checks per story. Component manifest now includes prop types, usage snippets and linked stories.",
+      "label": "keep",
+      "reason": "Release with direct DS impact: agent-readable component manifest + a11y testing."
+    },
+    {
+      "id": "r002",
+      "title": "Storybook release: v10.0.0-beta.3",
+      "source": "Storybook Releases",
+      "url": "https://github.com/storybookjs/storybook/releases/tag/storybook-release-v10-0-0-beta-3",
+      "published_date": "2026-12-09T11:00:00.000Z",
+      "snippet": "ESM-only packaging. Component manifests gain slot and event documentation. MCP addon exposes the test runner to agents so they can verify generated stories.",
+      "label": "keep",
+      "reason": "Major Storybook release with agent/test integration."
+    },
+    {
+      "id": "r003",
+      "title": "v5.1.0",
+      "source": "Style Dictionary Releases",
+      "url": "https://github.com/amzn/style-dictionary/releases/tag/v5-1-0",
+      "published_date": "2026-12-15T00:00:00.000Z",
+      "snippet": "Support for DTCG resolver files, composite token transforms (typography, shadow) and async hooks. New diagnostics for unresolved token references across platforms.",
+      "label": "keep",
+      "reason": "Token tooling release with direct cross-platform impact."
+    },
+    {
+      "id": "r004",
+      "title": "v11.88.0",
+      "source": "IBM Carbon Releases",
+      "url": "https://github.com/carbon-design-system/carbon/releases/tag/v11-88-0",
+      "published_date": "2026-12-12T13:00:00.000Z",
+      "snippet": "Introduces a Carbon MCP server that exposes component documentation and token definitions to AI assistants. Deprecates legacy theme zones; migration codemod included.",
+      "label": "keep",
+      "reason": "Enterprise DS shipping an MCP server + codemod."
+    },
+    {
+      "id": "r005",
+      "title": "December 2026 Release",
+      "source": "Adobe React Spectrum Releases",
+      "url": "https://github.com/adobe/react-spectrum/releases/tag/december-2026-release",
+      "published_date": "2026-12-18T02:00:00.000Z",
+      "snippet": "S2 packages now ship llms.txt and a docs MCP server. React Aria Components add virtualized collection hooks for tables and grids. Accessibility fixes for combobox on iOS VoiceOver.",
+      "label": "keep",
+      "reason": "Release with AI-readiness and a11y impact for a major DS."
+    },
+    {
+      "id": "r006",
+      "title": "Making a design system machine-readable: component metadata agents can actually use",
+      "source": "Design Systems Collective",
+      "url": "https://medium.com/design-systems-collective/making-a-design-system-machine-readable-component-metadata-a",
+      "published_date": "2026-12-15T15:00:00.000Z",
+      "snippet": "We exported props, slots, accessibility contracts and token usage as a JSON schema and fed it to coding agents. Off-system output dropped sharply. What the schema looks like and where it still breaks.",
+      "label": "keep",
+      "reason": "Core thesis: AI-ready component metadata, with evidence."
+    },
+    {
+      "id": "r007",
+      "title": "A governance bot for Figma library changes: how we review variable edits at scale",
+      "source": "Design Systems Collective",
+      "url": "https://medium.com/design-systems-collective/a-governance-bot-for-figma-library-changes-how-we-review-var",
+      "published_date": "2026-12-12T04:00:00.000Z",
+      "snippet": "Pull-request style review for variables and component-set edits, with an LLM summarising impact against code usage. What we automated, what stays human, and the false-positive cost.",
+      "label": "keep",
+      "reason": "AI-assisted governance in practice."
+    },
+    {
+      "id": "r008",
+      "title": "Migrating 12,000 tokens to DTCG without breaking three platforms",
+      "source": "Design Systems Collective",
+      "url": "https://medium.com/design-systems-collective/migrating-12-000-tokens-to-dtcg-without-breaking-three-platf",
+      "published_date": "2026-12-07T17:00:00.000Z",
+      "snippet": "Sequencing, aliasing rules, Style Dictionary transforms for web and React Native, and the rollback plan we needed twice.",
+      "label": "keep",
+      "reason": "Deep token migration case at enterprise scale (DTCG)."
+    },
+    {
+      "id": "r009",
+      "title": "Why AI-generated UI code ignores your design tokens (and how to fix it)",
+      "source": "UX Collective",
+      "url": "https://uxdesign.cc/why-ai-generated-ui-code-ignores-your-design-tokens-and-how-",
+      "published_date": "2026-12-14T06:00:00.000Z",
+      "snippet": "Agents invent hex values when tokens are not in context. A retrieval approach that grounds generation in the token graph and the component API, with before/after diffs.",
+      "label": "keep",
+      "reason": "Design-to-code + tokens, substantive."
+    },
+    {
+      "id": "r010",
+      "title": "Automating accessibility regression checks across a component library",
+      "source": "Sparkbox Foundry",
+      "url": "https://sparkbox.com/foundry/automating-accessibility-regression-checks-across-a-componen",
+      "published_date": "2026-12-10T19:00:00.000Z",
+      "snippet": "Combining Storybook interaction tests, axe and an agent that triages failures into actionable tickets. Numbers on false positives and cost per run.",
+      "label": "keep",
+      "reason": "AI-assisted a11y QA for component libraries."
+    },
+    {
+      "id": "r011",
+      "title": "The design system is the prompt",
+      "source": "Brad Frost",
+      "url": "https://bradfrost.com/blog/post/the-design-system-is-the-prompt",
+      "published_date": "2026-12-09T08:00:00.000Z",
+      "snippet": "If agents build interfaces, the design system becomes the contract they read. Notes on documentation as machine context, and what that changes for governance and contribution.",
+      "label": "keep",
+      "reason": "Principal-level framing of DS x AI."
+    },
+    {
+      "id": "r012",
+      "title": "Design2Component: Evaluating Multimodal LLMs on Generating Design-System-Conformant React Components",
+      "source": "arXiv design to code",
+      "url": "https://arxiv.org/abs/2612.01444",
+      "published_date": "2026-12-14T21:00:00.000Z",
+      "snippet": "We introduce a benchmark that scores generated components for token fidelity, reuse of existing components and accessibility, starting from annotated design frames. Frontier models reuse existing components in under half of cases.",
+      "label": "keep",
+      "reason": "Directly on-thesis research with measurable results."
+    },
+    {
+      "id": "r013",
+      "title": "Aligning Figma Variables and CSS Custom Properties with Learned Token Mappings",
+      "source": "arXiv design tokens",
+      "url": "https://arxiv.org/abs/2612.01481",
+      "published_date": "2026-12-11T10:00:00.000Z",
+      "snippet": "We study automatic reconciliation between design-tool variables and code tokens, proposing a mapping model that flags semantic drift between platforms and proposes aliases for review.",
+      "label": "keep",
+      "reason": "Token drift detection between Figma and code."
+    },
+    {
+      "id": "r014",
+      "title": "Typed Component Vocabularies for Constraint-Aware UI Generation",
+      "source": "arXiv UI generation",
+      "url": "https://arxiv.org/abs/2612.01518",
+      "published_date": "2026-12-06T23:00:00.000Z",
+      "snippet": "We constrain LLM UI generation to a component API expressed as a typed grammar, eliminating off-system elements and reducing accessibility violations in generated screens.",
+      "label": "keep",
+      "reason": "Constraining generation to DS components."
+    },
+    {
+      "id": "r015",
+      "title": "MCP Servers for Front-End Tooling: Reliability and Failure Modes in Agentic Component Workflows",
+      "source": "arXiv MCP",
+      "url": "https://arxiv.org/abs/2612.01555",
+      "published_date": "2026-12-15T12:00:00.000Z",
+      "snippet": "We analyse 40 Model Context Protocol servers used for component documentation, linting and test running, and catalogue failure modes such as stale schemas and ambiguous tool descriptions.",
+      "label": "keep",
+      "reason": "MCP for front-end/component workflows, evidence-based."
+    },
+    {
+      "id": "r016",
+      "title": "Agents for Design System Maintenance: Automated Deprecation Migrations in a Monorepo",
+      "source": "arXiv design system agent",
+      "url": "https://arxiv.org/abs/2612.01592",
+      "published_date": "2026-12-13T01:00:00.000Z",
+      "snippet": "An agent applies deprecation migrations for a shared component library across 600 consumers, using codemods plus verification by visual diff. We report merge rates and reviewer effort.",
+      "label": "keep",
+      "reason": "Agentic DS maintenance with outcomes."
+    },
+    {
+      "id": "r017",
+      "title": "Cursor 2.2: browser tool lets agents inspect rendered components and edit styles",
+      "source": "Cursor",
+      "url": "https://cursor.com/changelog/cursor-2-2-browser-tool-lets-agents-inspect-rendered-compone",
+      "published_date": "2026-12-13T14:00:00.000Z",
+      "snippet": "The built-in browser exposes DOM and computed styles to agents, so UI fixes can be verified visually. Design-token-aware style edits and screenshots in PR descriptions.",
+      "label": "keep",
+      "reason": "Design-engineering tooling with direct DS workflow impact."
+    },
+    {
+      "id": "r018",
+      "title": "v0 can now generate against your own component registry",
+      "source": "Vercel",
+      "url": "https://vercel.com/blog/v0-can-now-generate-against-your-own-component-registry",
+      "published_date": "2026-12-11T03:00:00.000Z",
+      "snippet": "Connect a shadcn-compatible registry so generated UI uses your components, tokens and variants instead of defaults. Includes registry validation and a lint step for off-system classes.",
+      "label": "keep",
+      "reason": "Design-to-code constrained by a team's own system."
+    },
+    {
+      "id": "r019",
+      "title": "How the Primer team uses Copilot agents to migrate component APIs",
+      "source": "GitHub Design Engineering",
+      "url": "https://github.blog/engineering/how-the-primer-team-uses-copilot-agents-to-migrate-component",
+      "published_date": "2026-12-08T16:00:00.000Z",
+      "snippet": "Codemods plus agents moved hundreds of usages to a new Button API. Review workflow, guardrails and the migrations the agent got wrong.",
+      "label": "keep",
+      "reason": "Large-scale DS migration with agents."
+    },
+    {
+      "id": "r020",
+      "title": "Wiring Figma's Dev Mode MCP server into agent workflows with Code Connect",
+      "source": "Figmalion",
+      "url": "https://figmalion.com/wiring-figma-s-dev-mode-mcp-server-into-agent-workflows-with",
+      "published_date": "2026-12-16T05:00:00.000Z",
+      "snippet": "How to expose Code Connect mappings and variables to coding agents, and where generated output still drifts from the system. Includes a CI check for mapping coverage.",
+      "label": "keep",
+      "reason": "Figma/Code Connect/MCP practical depth."
+    },
+    {
+      "id": "r021",
+      "title": "Token naming for machines: semantic layers that LLMs can reason about",
+      "source": "Medium Design Tokens",
+      "url": "https://medium.com/@author/token-naming-for-machines-semantic-layers-that-llms-can-reas",
+      "published_date": "2026-12-05T18:00:00.000Z",
+      "snippet": "We tested three naming schemes on an agent writing themed components. Semantic aliases with explicit intent outperformed role-less scales; examples and eval setup included.",
+      "label": "keep",
+      "reason": "Token architecture for AI consumption with eval."
+    },
+    {
+      "id": "r022",
+      "title": "v0.0.47",
+      "source": "Playwright MCP",
+      "url": "https://github.com/microsoft/playwright-mcp/releases/tag/v0-0-47",
+      "published_date": "2026-12-12T07:00:00.000Z",
+      "snippet": "Accessibility snapshot improvements for agent-driven testing: role and name now included for custom elements, shadow DOM piercing, and a new tool for asserting ARIA state.",
+      "label": "keep",
+      "reason": "Release enabling agent-driven a11y/component QA."
+    },
+    {
+      "id": "r023",
+      "title": "Talk: Running a design system agent in production — evals, guardrails and cost",
+      "source": "Into Design Systems",
+      "url": "https://intodesignsystems.com/talk-running-a-design-system-agent-in-production-evals-guard",
+      "published_date": "2026-12-06T20:00:00.000Z",
+      "snippet": "A team shares how their internal agent answers component questions and opens fixes. Eval harness, escalation rules and monthly cost.",
+      "label": "keep",
+      "reason": "Internal DS agent in production."
+    },
+    {
+      "id": "r024",
+      "title": "Design system teams in the age of agents: what to staff, what to stop",
+      "source": "DesignOps Newsletter",
+      "url": "https://designops.substack.com/p/design-system-teams-in-the-age-of-agents-what-to-staff-what-",
+      "published_date": "2026-12-09T09:00:00.000Z",
+      "snippet": "Roles shift from documenting to curating machine context. A staffing model for a six-person team, with the work we stopped doing.",
+      "label": "keep",
+      "reason": "Operating model for DS teams with AI."
+    },
+    {
+      "id": "r025",
+      "title": "Design engineering with agents: Figma-to-code pipelines in practice",
+      "source": "Latent Space",
+      "url": "https://latent.space/p/design-engineering-with-agents-figma-to-code-pipelines-in-pr",
+      "published_date": "2026-12-04T22:00:00.000Z",
+      "snippet": "Conversation on how teams wire design files, tokens and component libraries into coding agents, and why eval sets for UI are the bottleneck.",
+      "label": "keep",
+      "reason": "Design-to-code pipelines, practitioner depth."
+    },
+    {
+      "id": "r026",
+      "title": "Agent Skills: packaging team conventions and component usage rules for coding agents",
+      "source": "Anthropic",
+      "url": "https://anthropic.com/news/agent-skills-packaging-team-conventions-and-component-usage-",
+      "published_date": "2026-12-07T11:00:00.000Z",
+      "snippet": "Skills bundle instructions, scripts and reference files that an agent loads on demand. Examples include enforcing a component library's usage rules.",
+      "label": "keep",
+      "reason": "Direct mechanism for shipping DS conventions to agents."
+    },
+    {
+      "id": "r027",
+      "title": "Generating Storybook stories from TypeScript props with an LLM and validating them in CI",
+      "source": "Dev.to Design Systems",
+      "url": "https://dev.to/author/generating-storybook-stories-from-typescript-props-with-an-l",
+      "published_date": "2026-12-15T00:00:00.000Z",
+      "snippet": "A pipeline that drafts stories from prop types, then fails the build if play functions or a11y checks break. Config and prompts included.",
+      "label": "keep",
+      "reason": "Storybook automation with validation."
+    },
+    {
+      "id": "r028",
+      "title": "Auditing a Figma library for AI-readiness: layer names, descriptions and variable scopes",
+      "source": "Medium Figma",
+      "url": "https://medium.com/@author/auditing-a-figma-library-for-ai-readiness-layer-names-descri",
+      "published_date": "2026-12-02T13:00:00.000Z",
+      "snippet": "A checklist and script that scores component sets on description quality, variable bindings and property naming, since agents read these.",
+      "label": "keep",
+      "reason": "Figma library hygiene for AI consumption."
+    },
+    {
+      "id": "r029",
+      "title": "Building one token pipeline for React and React Native",
+      "source": "Frontend Masters",
+      "url": "https://frontendmasters.com/blog/building-one-token-pipeline-for-react-and-react-native",
+      "published_date": "2026-12-01T02:00:00.000Z",
+      "snippet": "A single source of truth for tokens compiled to CSS variables and a typed JS theme for React Native, with platform overrides and testing.",
+      "label": "keep",
+      "reason": "Cross-platform token pipeline, matches stack."
+    },
+    {
+      "id": "r030",
+      "title": "Design system governance is a product problem",
+      "source": "Femke.design",
+      "url": "https://femke.design/design-system-governance-is-a-product-problem",
+      "published_date": "2026-12-03T15:00:00.000Z",
+      "snippet": "Treating governance as a roadmap, not a gate: intake, SLAs, and decision logs, plus where AI triage fits in the intake queue.",
+      "label": "keep",
+      "reason": "Governance with transferable depth, AI angle."
+    },
+    {
+      "id": "r031",
+      "title": "Gemini UI generation: grounding screens in a design system's component library",
+      "source": "Google DeepMind",
+      "url": "https://deepmind.google/discover/blog/gemini-ui-generation-grounding-screens-in-a-design-system-s-",
+      "published_date": "2026-12-02T04:00:00.000Z",
+      "snippet": "Technical note on conditioning generation on component schemas and token sets, with an evaluation on off-system rate.",
+      "label": "keep",
+      "reason": "Lab research directly on DS-conformant generation."
+    },
+    {
+      "id": "r032",
+      "title": "What we learned deprecating a button across 40 product teams",
+      "source": "Sparkbox Foundry",
+      "url": "https://sparkbox.com/foundry/what-we-learned-deprecating-a-button-across-40-product-teams",
+      "published_date": "2026-11-29T17:00:00.000Z",
+      "snippet": "Codemods, deprecation windows, usage telemetry and the politics of removing an API consumers love. A year of data.",
+      "label": "keep",
+      "reason": "Mature-practice depth; no AI/DS keywords.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r033",
+      "title": "Federated contribution models for shared UI foundations",
+      "source": "Brad Frost",
+      "url": "https://bradfrost.com/blog/post/federated-contribution-models-for-shared-ui-foundations",
+      "published_date": "2026-12-03T06:00:00.000Z",
+      "snippet": "Contribution models across seven business units: who triages, who reviews, and how decisions get recorded without a central bottleneck.",
+      "label": "keep",
+      "reason": "Governance depth, phrased without keywords.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r034",
+      "title": "Measuring adoption beyond component counts",
+      "source": "Design Systems Collective",
+      "url": "https://medium.com/design-systems-collective/measuring-adoption-beyond-component-counts",
+      "published_date": "2026-12-06T19:00:00.000Z",
+      "snippet": "Coverage by code, by design file and by outcome. Instrumenting usage in repositories and design files, and what the numbers got wrong.",
+      "label": "keep",
+      "reason": "Mature measurement practice.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r035",
+      "title": "Evaluating LLM Agents on Long-Horizon Front-End Migration Tasks",
+      "source": "arXiv AI agents",
+      "url": "https://arxiv.org/abs/2612.02295",
+      "published_date": "2026-12-14T08:00:00.000Z",
+      "snippet": "A benchmark of migrating class components to hooks and replacing deprecated APIs across large monorepos, with verification by tests and screenshot diffs. Agents fail most often on implicit conventions.",
+      "label": "keep",
+      "reason": "Agent migration evals; relevant to DS maintenance, few keywords.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r036",
+      "title": "Rules and memories: encoding house conventions for agent-written UI code",
+      "source": "Cursor",
+      "url": "https://cursor.com/changelog/rules-and-memories-encoding-house-conventions-for-agent-writ",
+      "published_date": "2026-12-10T21:00:00.000Z",
+      "snippet": "Project rules can now be scoped by glob and referenced from docs, so agents follow naming, composition and styling conventions.",
+      "label": "keep",
+      "reason": "Mechanism for conventions to reach agents.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r037",
+      "title": "Typed custom properties with @property: building themeable foundations",
+      "source": "Chrome Developers",
+      "url": "https://developer.chrome.com/blog/typed-custom-properties-with-property-building-themeable-fou",
+      "published_date": "2026-12-05T10:00:00.000Z",
+      "snippet": "Registered custom properties give themes typed, animatable values and fallbacks. What this means for multi-brand theming layers and runtime theme switching.",
+      "label": "keep",
+      "reason": "Platform capability underpinning token/theming.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r038",
+      "title": "Component API design: slots, composition and the death of prop soup",
+      "source": "CSS-Tricks",
+      "url": "https://css-tricks.com/component-api-design-slots-composition-and-the-death-of-prop",
+      "published_date": "2026-12-01T23:00:00.000Z",
+      "snippet": "A decade of lessons on component APIs that survive contribution from many teams, with examples from open source libraries.",
+      "label": "keep",
+      "reason": "Component API depth.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r039",
+      "title": "Fluent UI React v9: migrating 300 apps from v8 with automated codemods",
+      "source": "Microsoft Developer Blog",
+      "url": "https://devblogs.microsoft.com/fluent-ui-react-v9-migrating-300-apps-from-v8-with-automated",
+      "published_date": "2026-12-08T12:00:00.000Z",
+      "snippet": "Strategy for staged migration, interop wrappers, and how telemetry guided which codemods to write first.",
+      "label": "keep",
+      "reason": "Enterprise migration at scale.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r040",
+      "title": "React Native 0.8x: Fabric by default and what changes for shared UI libraries",
+      "source": "React Blog",
+      "url": "https://react.dev/blog/react-native-0-8x-fabric-by-default-and-what-changes-for-sha",
+      "published_date": "2026-12-12T01:00:00.000Z",
+      "snippet": "Library authors need to review native component specs and event handling. Compatibility table and migration steps.",
+      "label": "keep",
+      "reason": "RN release with direct impact on RN component libraries.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r041",
+      "title": "Focus management for compound components that stay accessible",
+      "source": "Smashing Newsletter",
+      "url": "https://smashingmagazine.com/the-smashing-newsletter/focus-management-for-compound-components-that-stay-accessibl",
+      "published_date": "2026-12-12T14:00:00.000Z",
+      "snippet": "Patterns for tabs, menus and comboboxes: roving tabindex, aria-activedescendant and testing across screen readers.",
+      "label": "keep",
+      "reason": "A11y depth for component authors.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r042",
+      "title": "Running a federated design contribution model: what broke after year two",
+      "source": "DesignOps Newsletter",
+      "url": "https://designops.substack.com/p/running-a-federated-design-contribution-model-what-broke-aft",
+      "published_date": "2026-11-27T03:00:00.000Z",
+      "snippet": "Ownership drift, review fatigue and the metrics we added. Includes templates for intake and decision records.",
+      "label": "keep",
+      "reason": "Operational depth.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r043",
+      "title": "Evals for UI-generating agents: measuring 'looks right' without screenshots",
+      "source": "Latent Space",
+      "url": "https://latent.space/p/evals-for-ui-generating-agents-measuring-looks-right-without",
+      "published_date": "2026-12-05T16:00:00.000Z",
+      "snippet": "Structural and semantic checks on generated UI trees, rubric design and where human review is still needed.",
+      "label": "keep",
+      "reason": "Evals for UI agents; AI+UI depth.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r044",
+      "title": "Visual regression at scale: diffing 30,000 snapshots without drowning reviewers",
+      "source": "GitHub Design Engineering",
+      "url": "https://github.blog/engineering/visual-regression-at-scale-diffing-30-000-snapshots-without-",
+      "published_date": "2026-11-29T05:00:00.000Z",
+      "snippet": "Baseline management, flake budgets, and triage tooling that groups diffs by root cause.",
+      "label": "keep",
+      "reason": "QA at scale with transferable depth.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r045",
+      "title": "Generative UI with typed component registries and tool calls",
+      "source": "Vercel AI SDK",
+      "url": "https://ai-sdk.dev/docs/generative-ui-with-typed-component-registries-and-tool-calls",
+      "published_date": "2026-12-09T18:00:00.000Z",
+      "snippet": "Model tool calls map to registered components with validated props, so streamed UI cannot render components outside the registry.",
+      "label": "keep",
+      "reason": "Registry-constrained generative UI.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r046",
+      "title": "Versioning semantic layers: a breaking-change taxonomy for themes",
+      "source": "Into Design Systems",
+      "url": "https://intodesignsystems.com/versioning-semantic-layers-a-breaking-change-taxonomy-for-th",
+      "published_date": "2026-12-01T07:00:00.000Z",
+      "snippet": "What counts as breaking when aliases, modes and brand overrides interact. Examples and a decision flowchart.",
+      "label": "keep",
+      "reason": "Token/theme versioning depth.",
+      "tags": [
+        "tricky"
+      ]
+    },
+    {
+      "id": "r047",
+      "title": "v2.4.0",
+      "source": "Material Web Releases",
+      "url": "https://github.com/material-components/material-web/releases/tag/v2-4-0",
+      "published_date": "2026-12-06T20:00:00.000Z",
+      "snippet": "Material Web enters maintenance mode; no new components planned. Token names stabilised; migration guidance for custom themes.",
+      "label": "borderline",
+      "reason": "Relevant to teams on Material Web but no AI angle; arguable."
+    },
+    {
+      "id": "r048",
+      "title": "Copilot coding agent can now use MCP servers configured in repository settings",
+      "source": "GitHub Copilot",
+      "url": "https://github.blog/changelog/copilot-coding-agent-can-now-use-mcp-servers-configured-in-r",
+      "published_date": "2026-12-14T09:00:00.000Z",
+      "snippet": "Agent sessions can call MCP servers for docs, testing and internal tools. Admins can allowlist servers.",
+      "label": "borderline",
+      "reason": "Agent/MCP infra; DS link depends on use."
+    },
+    {
+      "id": "r049",
+      "title": "Chrome DevTools MCP server: let your coding agent debug and inspect live pages",
+      "source": "Chrome Developers",
+      "url": "https://developer.chrome.com/blog/chrome-devtools-mcp-server-let-your-coding-agent-debug-and-i",
+      "published_date": "2026-12-08T22:00:00.000Z",
+      "snippet": "Agents can record performance traces, read console output and inspect the DOM via MCP.",
+      "label": "borderline",
+      "reason": "Useful for UI QA agents, but generic tooling."
+    },
+    {
+      "id": "r050",
+      "title": "Everything announced at Config: a recap",
+      "source": "Sidebar",
+      "url": "https://sidebar.io/everything-announced-at-config-a-recap",
+      "published_date": "2026-12-02T11:00:00.000Z",
+      "snippet": "Figma's yearly conference roundup: new AI features, Dev Mode updates, Make and Sites.",
+      "label": "borderline",
+      "reason": "Roundup of a DS-relevant event; shallow."
+    },
+    {
+      "id": "r051",
+      "title": "React Compiler 1.0",
+      "source": "React Blog",
+      "url": "https://react.dev/blog/react-compiler-1-0",
+      "published_date": "2026-11-26T00:00:00.000Z",
+      "snippet": "Stable release of the compiler with automatic memoization and lint rules. Notes on incremental adoption.",
+      "label": "borderline",
+      "reason": "Affects component libraries but not DS-specific."
+    },
+    {
+      "id": "r052",
+      "title": "Writing effective tools for agents",
+      "source": "Anthropic",
+      "url": "https://anthropic.com/news/writing-effective-tools-for-agents",
+      "published_date": "2026-11-28T13:00:00.000Z",
+      "snippet": "Principles for tool design: naming, namespacing, response formats, and evaluation of tools with agents.",
+      "label": "borderline",
+      "reason": "Transferable to building DS MCP tools; generic framing."
+    },
+    {
+      "id": "r053",
+      "title": "LLM Agents for Automated Peptide Synthesis Planning and Reagent Selection",
+      "source": "arXiv AI agents",
+      "url": "https://arxiv.org/abs/2612.02961",
+      "published_date": "2026-12-16T02:00:00.000Z",
+      "snippet": "We present an agent that proposes synthesis routes and selects reagents, calling lab-robot APIs for execution. Evaluated on 120 peptide targets.",
+      "label": "reject",
+      "reason": "'reagent' contains 'agent'; biology, no DS link.",
+      "tags": [
+        "adversarial",
+        "substring"
+      ]
+    },
+    {
+      "id": "r054",
+      "title": "Multi-Agent Reinforcement Learning for Capital Allocation in Portfolio Management",
+      "source": "arXiv AI agents",
+      "url": "https://arxiv.org/abs/2612.02998",
+      "published_date": "2026-12-14T15:00:00.000Z",
+      "snippet": "We model portfolio managers as cooperating agents. Capital allocation policies are trained with a simulated market API and evaluated on equity returns.",
+      "label": "reject",
+      "reason": "'capital' contains 'api'; finance.",
+      "tags": [
+        "adversarial",
+        "substring"
+      ]
+    },
+    {
+      "id": "r055",
+      "title": "An MCP Sampler for Posterior Inference in Hierarchical Models",
+      "source": "arXiv MCP",
+      "url": "https://arxiv.org/abs/2612.03035",
+      "published_date": "2026-12-14T04:00:00.000Z",
+      "snippet": "We introduce an MCP sampler, a variant of Markov chain Monte Carlo that improves mixing in high-dimensional hierarchical posteriors.",
+      "label": "reject",
+      "reason": "' mcp ' matches a statistics acronym.",
+      "tags": [
+        "adversarial",
+        "substring"
+      ]
+    },
+    {
+      "id": "r056",
+      "title": "Storybook Generation for Early Literacy with Diffusion Models",
+      "source": "arXiv Storybook",
+      "url": "https://arxiv.org/abs/2612.03072",
+      "published_date": "2026-12-11T17:00:00.000Z",
+      "snippet": "We generate illustrated children's storybooks with consistent characters across pages and evaluate readability with teachers.",
+      "label": "reject",
+      "reason": "Children's storybook, not Storybook.js.",
+      "tags": [
+        "adversarial",
+        "substring"
+      ]
+    },
+    {
+      "id": "r057",
+      "title": "Component Generation in Gaussian Mixture Models via Split-Merge EM",
+      "source": "arXiv component generation",
+      "url": "https://arxiv.org/abs/2612.03109",
+      "published_date": "2026-12-13T06:00:00.000Z",
+      "snippet": "We propose a split-merge scheme for adding mixture components during EM, improving likelihood on benchmark datasets.",
+      "label": "reject",
+      "reason": "'component generation' in statistics.",
+      "tags": [
+        "adversarial",
+        "substring"
+      ]
+    },
+    {
+      "id": "r058",
+      "title": "AI-Driven Design Systems Engineering for Spacecraft Thermal Control",
+      "source": "arXiv design systems AI",
+      "url": "https://arxiv.org/abs/2612.03146",
+      "published_date": "2026-12-10T19:00:00.000Z",
+      "snippet": "We apply surrogate models to design systems engineering workflows for spacecraft thermal subsystems and evaluate design-space exploration.",
+      "label": "reject",
+      "reason": "Systems engineering for hardware, not UI.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r059",
+      "title": "Subword Vocabulary Design: Tokens-per-Word Trade-offs in Multilingual LLMs",
+      "source": "arXiv design tokens",
+      "url": "https://arxiv.org/abs/2612.03183",
+      "published_date": "2026-12-09T08:00:00.000Z",
+      "snippet": "We study design tokens for byte-level BPE vocabularies and show compression gains for low-resource languages.",
+      "label": "reject",
+      "reason": "Tokenizer 'tokens'; NLP, not DS.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r060",
+      "title": "LLM-Guided Cabin Interface Design for Aircraft: Human Factors and Accessibility Regulation",
+      "source": "arXiv LLM UI",
+      "url": "https://arxiv.org/abs/2612.03220",
+      "published_date": "2026-12-07T21:00:00.000Z",
+      "snippet": "We evaluate LLM suggestions for cockpit display interfaces against regulatory accessibility and human factors criteria.",
+      "label": "reject",
+      "reason": "Avionics UI; keyword overlap only.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r061",
+      "title": "Designing Governance Tokens for Your DAO",
+      "source": "Medium Design Tokens",
+      "url": "https://medium.com/@author/designing-governance-tokens-for-your-dao",
+      "published_date": "2026-12-14T10:00:00.000Z",
+      "snippet": "How to structure token supply, voting weight and treasury governance for on-chain organisations. Includes a design tokens glossary for crypto founders.",
+      "label": "reject",
+      "reason": "Crypto governance tokens, not design tokens.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r062",
+      "title": "5 Reasons Your Design System Will Fail (Number 3 Will Surprise You)",
+      "source": "Medium Design Systems",
+      "url": "https://medium.com/@author/5-reasons-your-design-system-will-fail-number-3-will-surpris",
+      "published_date": "2026-12-16T23:00:00.000Z",
+      "snippet": "A short list of common mistakes: no executive buy-in, too many components, poor docs, no versioning, and no marketing.",
+      "label": "reject",
+      "reason": "Listicle, shallow.",
+      "tags": [
+        "adversarial",
+        "listicle"
+      ]
+    },
+    {
+      "id": "r063",
+      "title": "50 Figma Plugins Every Designer Should Install in 2026",
+      "source": "Medium Figma",
+      "url": "https://medium.com/@author/50-figma-plugins-every-designer-should-install-in-2026",
+      "published_date": "2026-12-17T12:00:00.000Z",
+      "snippet": "From icon packs to AI image tools, a roundup of plugins that will save you hours every week.",
+      "label": "reject",
+      "reason": "Listicle.",
+      "tags": [
+        "adversarial",
+        "listicle"
+      ]
+    },
+    {
+      "id": "r064",
+      "title": "Design Systems 101: What Is a Design System and Why Do You Need One?",
+      "source": "Medium Design Systems",
+      "url": "https://medium.com/@author/design-systems-101-what-is-a-design-system-and-why-do-you-ne",
+      "published_date": "2026-12-14T01:00:00.000Z",
+      "snippet": "A beginner's introduction to design systems, components, and style guides, with a simple analogy to Lego bricks.",
+      "label": "reject",
+      "reason": "Beginner explainer.",
+      "tags": [
+        "adversarial",
+        "beginner"
+      ]
+    },
+    {
+      "id": "r065",
+      "title": "Design Tokens Explained for Beginners",
+      "source": "Medium Design Tokens",
+      "url": "https://medium.com/@author/design-tokens-explained-for-beginners",
+      "published_date": "2026-12-11T14:00:00.000Z",
+      "snippet": "What are design tokens? Colors, spacing and typography stored as variables. A friendly introduction.",
+      "label": "reject",
+      "reason": "Tokens 101.",
+      "tags": [
+        "adversarial",
+        "beginner"
+      ]
+    },
+    {
+      "id": "r066",
+      "title": "Figma Auto Layout tutorial: build a responsive card in 10 minutes",
+      "source": "Medium Figma",
+      "url": "https://medium.com/@author/figma-auto-layout-tutorial-build-a-responsive-card-in-10-min",
+      "published_date": "2026-12-16T03:00:00.000Z",
+      "snippet": "Step-by-step tutorial on Auto Layout, constraints and component properties for beginners.",
+      "label": "reject",
+      "reason": "Beginner tutorial.",
+      "tags": [
+        "adversarial",
+        "beginner"
+      ]
+    },
+    {
+      "id": "r067",
+      "title": "Build a Todo App with React and Storybook — step by step",
+      "source": "Dev.to Design Systems",
+      "url": "https://dev.to/author/build-a-todo-app-with-react-and-storybook-step-by-step",
+      "published_date": "2026-12-16T16:00:00.000Z",
+      "snippet": "Create a React app, install Storybook, write your first stories and deploy to Chromatic. Perfect for beginners.",
+      "label": "reject",
+      "reason": "Beginner tutorial.",
+      "tags": [
+        "adversarial",
+        "beginner"
+      ]
+    },
+    {
+      "id": "r068",
+      "title": "My first week with Storybook",
+      "source": "Hashnode Design Systems",
+      "url": "https://hashnode.dev/my-first-week-with-storybook",
+      "published_date": "2026-12-13T05:00:00.000Z",
+      "snippet": "Notes from a junior developer on installing Storybook, writing stories and what confused me.",
+      "label": "reject",
+      "reason": "Beginner diary.",
+      "tags": [
+        "adversarial",
+        "beginner"
+      ]
+    },
+    {
+      "id": "r069",
+      "title": "Atomic Design: a gentle introduction for new designers",
+      "source": "UX Collective",
+      "url": "https://uxdesign.cc/atomic-design-a-gentle-introduction-for-new-designers",
+      "published_date": "2026-12-09T18:00:00.000Z",
+      "snippet": "Atoms, molecules, organisms, templates and pages explained with a coffee shop example.",
+      "label": "reject",
+      "reason": "Intro content.",
+      "tags": [
+        "adversarial",
+        "beginner"
+      ]
+    },
+    {
+      "id": "r070",
+      "title": "AI will replace designers? Here's why it won't",
+      "source": "UX Collective",
+      "url": "https://uxdesign.cc/ai-will-replace-designers-here-s-why-it-won-t",
+      "published_date": "2026-12-15T07:00:00.000Z",
+      "snippet": "A hot take on generative AI and the future of design careers, with reassurance for juniors.",
+      "label": "reject",
+      "reason": "Generic AI opinion.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r071",
+      "title": "Introducing GPT-5.5 mini: faster, cheaper, better at coding",
+      "source": "OpenAI",
+      "url": "https://openai.com/index/introducing-gpt-5-5-mini-faster-cheaper-better-at-coding",
+      "published_date": "2026-12-15T20:00:00.000Z",
+      "snippet": "Our new small model improves on coding benchmarks and is available in the API today with lower pricing for agent workflows.",
+      "label": "reject",
+      "reason": "Generic model release; 'api','agent' hits.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r072",
+      "title": "Introducing AgentKit: build, deploy and optimize agents",
+      "source": "OpenAI",
+      "url": "https://openai.com/index/introducing-agentkit-build-deploy-and-optimize-agents",
+      "published_date": "2026-12-11T09:00:00.000Z",
+      "snippet": "A complete toolkit for building agents: visual workflow builder, connector registry, evals and an API. Available to all developers.",
+      "label": "reject",
+      "reason": "Generic agent product launch.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r073",
+      "title": "Claude for Financial Services: agents for analysts and capital markets teams",
+      "source": "Anthropic",
+      "url": "https://anthropic.com/news/claude-for-financial-services-agents-for-analysts-and-capita",
+      "published_date": "2026-12-10T22:00:00.000Z",
+      "snippet": "New connectors and an API for research agents that read filings, models and market data.",
+      "label": "reject",
+      "reason": "Finance product launch.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r074",
+      "title": "A new agent for protein design, with an open API for researchers",
+      "source": "Google DeepMind",
+      "url": "https://deepmind.google/discover/blog/a-new-agent-for-protein-design-with-an-open-api-for-research",
+      "published_date": "2026-12-06T11:00:00.000Z",
+      "snippet": "Our system proposes protein binders and exposes a design API for wet-lab teams.",
+      "label": "reject",
+      "reason": "Biology.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r075",
+      "title": "Vercel Ship recap: Fluid compute pricing and new Functions limits",
+      "source": "Vercel",
+      "url": "https://vercel.com/blog/vercel-ship-recap-fluid-compute-pricing-and-new-functions-li",
+      "published_date": "2026-12-05T00:00:00.000Z",
+      "snippet": "What's new in the platform: pricing changes for compute, observability integrations and new regions.",
+      "label": "reject",
+      "reason": "Platform pricing, unrelated to DS.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r076",
+      "title": "Premium request pricing for Copilot: what changes on January 1",
+      "source": "GitHub Blog",
+      "url": "https://github.blog/changelog/premium-request-pricing-for-copilot-what-changes-on-january-",
+      "published_date": "2026-12-13T13:00:00.000Z",
+      "snippet": "Billing updates for agent mode and premium models, plus a usage dashboard in the admin console.",
+      "label": "reject",
+      "reason": "Billing.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r077",
+      "title": "Cursor 1.4: faster Tab completion and a billing dashboard",
+      "source": "Cursor",
+      "url": "https://cursor.com/changelog/cursor-1-4-faster-tab-completion-and-a-billing-dashboard",
+      "published_date": "2026-12-09T02:00:00.000Z",
+      "snippet": "Improvements to autocomplete latency, usage graphs and team admin controls.",
+      "label": "reject",
+      "reason": "Product update with no DS relevance.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r078",
+      "title": "How digital agencies use agents for capital markets research",
+      "source": "CrewAI",
+      "url": "https://crewai.com/blog/how-digital-agencies-use-agents-for-capital-markets-research",
+      "published_date": "2026-12-07T15:00:00.000Z",
+      "snippet": "Case study of an agency that automated competitor research using agents and a financial data API.",
+      "label": "reject",
+      "reason": "'agency','capital','api'; unrelated.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r079",
+      "title": "How Figma's CEO thinks about product-led growth",
+      "source": "Lenny's Newsletter",
+      "url": "https://lennysnewsletter.com/p/how-figma-s-ceo-thinks-about-product-led-growth",
+      "published_date": "2026-12-12T04:00:00.000Z",
+      "snippet": "A conversation about pricing, seats and building a community around a design tool, with lessons for PMs.",
+      "label": "reject",
+      "reason": "Mentions Figma but about growth strategy.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r080",
+      "title": "Figma shares jump after earnings; analysts upbeat on AI revenue",
+      "source": "TLDR Design",
+      "url": "https://tldr.tech/design/figma-shares-jump-after-earnings-analysts-upbeat-on-ai-reven",
+      "published_date": "2026-12-16T17:00:00.000Z",
+      "snippet": "Quarterly revenue beat expectations, with executives pointing to AI credits and Dev Mode seats.",
+      "label": "reject",
+      "reason": "Stock coverage.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r081",
+      "title": "Figma updates pricing for Dev and Full seats",
+      "source": "TLDR Design",
+      "url": "https://tldr.tech/design/figma-updates-pricing-for-dev-and-full-seats",
+      "published_date": "2026-12-13T06:00:00.000Z",
+      "snippet": "Seat pricing changes take effect next quarter for organisation and enterprise plans.",
+      "label": "reject",
+      "reason": "Pricing/product announcement.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r082",
+      "title": "Hire me: freelance design system consulting available Q2",
+      "source": "Femke.design",
+      "url": "https://femke.design/hire-me-freelance-design-system-consulting-available-q2",
+      "published_date": "2026-12-14T19:00:00.000Z",
+      "snippet": "Booking projects for audits, token strategy and component libraries. Reach out for rates.",
+      "label": "reject",
+      "reason": "Self-promotion.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r083",
+      "title": "Design Systems Conference 2027: early-bird tickets on sale",
+      "source": "Into Design Systems",
+      "url": "https://intodesignsystems.com/design-systems-conference-2027-early-bird-tickets-on-sale",
+      "published_date": "2026-12-11T08:00:00.000Z",
+      "snippet": "Three days of design systems talks, workshops and networking. Early-bird pricing ends soon.",
+      "label": "reject",
+      "reason": "Event marketing.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r084",
+      "title": "We're hiring: Senior Design System Designer (Remote, EU)",
+      "source": "DesignOps Newsletter",
+      "url": "https://designops.substack.com/p/we-re-hiring-senior-design-system-designer-remote-eu",
+      "published_date": "2026-12-09T21:00:00.000Z",
+      "snippet": "Join our design system team to build components in Figma and React. Competitive salary and benefits.",
+      "label": "reject",
+      "reason": "Job post.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r085",
+      "title": "Job: Staff Design Systems Engineer at fintech startup",
+      "source": "Product Disrupt",
+      "url": "https://productdisrupt.com/job-staff-design-systems-engineer-at-fintech-startup",
+      "published_date": "2026-12-11T10:00:00.000Z",
+      "snippet": "Own the component library and design tokens for a growing fintech. Capital-backed, hybrid.",
+      "label": "reject",
+      "reason": "Job post.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r086",
+      "title": "How to explain design systems to your CEO in one slide",
+      "source": "Design Systems Collective",
+      "url": "https://medium.com/design-systems-collective/how-to-explain-design-systems-to-your-ceo-in-one-slide",
+      "published_date": "2026-12-08T23:00:00.000Z",
+      "snippet": "A simple slide template and analogies to persuade executives that a design system is worth funding.",
+      "label": "reject",
+      "reason": "Generic/beginner advocacy.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r087",
+      "title": "Design system interview questions: 25 answers to prepare",
+      "source": "Design Systems Collective",
+      "url": "https://medium.com/design-systems-collective/design-system-interview-questions-25-answers-to-prepare",
+      "published_date": "2026-12-05T12:00:00.000Z",
+      "snippet": "Common interview questions about tokens, components, governance and Figma, with sample answers.",
+      "label": "reject",
+      "reason": "Listicle.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r088",
+      "title": "Storybook release: v9.0.17",
+      "source": "Storybook Releases",
+      "url": "https://github.com/storybookjs/storybook/releases/tag/storybook-release-v9-0-17",
+      "published_date": "2026-12-18T01:00:00.000Z",
+      "snippet": "Bug fixes: addon-docs source snippet for args with undefined, fix CLI telemetry prompt on Windows, update dependencies.",
+      "label": "reject",
+      "reason": "Patch release without DS impact.",
+      "tags": [
+        "adversarial",
+        "patch"
+      ]
+    },
+    {
+      "id": "r089",
+      "title": "v5.0.3",
+      "source": "Style Dictionary Releases",
+      "url": "https://github.com/amzn/style-dictionary/releases/tag/v5-0-3",
+      "published_date": "2026-12-10T14:00:00.000Z",
+      "snippet": "Fix typo in README. Bump dev dependencies. Update docs link.",
+      "label": "reject",
+      "reason": "Maintenance only.",
+      "tags": [
+        "adversarial",
+        "patch"
+      ]
+    },
+    {
+      "id": "r090",
+      "title": "v11.86.2",
+      "source": "IBM Carbon Releases",
+      "url": "https://github.com/carbon-design-system/carbon/releases/tag/v11-86-2",
+      "published_date": "2026-12-04T03:00:00.000Z",
+      "snippet": "Dependency bumps and a fix for a tooltip alignment edge case in Safari.",
+      "label": "reject",
+      "reason": "Patch noise.",
+      "tags": [
+        "adversarial",
+        "patch"
+      ]
+    },
+    {
+      "id": "r091",
+      "title": "November 2026 Release",
+      "source": "Adobe React Spectrum Releases",
+      "url": "https://github.com/adobe/react-spectrum/releases/tag/november-2026-release",
+      "published_date": "2026-11-28T16:00:00.000Z",
+      "snippet": "Fixes DatePicker locale parsing for Thai calendars and updates translations.",
+      "label": "reject",
+      "reason": "Minor fixes.",
+      "tags": [
+        "adversarial",
+        "patch"
+      ]
+    },
+    {
+      "id": "r092",
+      "title": "v0.58.1",
+      "source": "OpenHands",
+      "url": "https://github.com/All-Hands-AI/OpenHands/releases/tag/v0-58-1",
+      "published_date": "2026-12-12T05:00:00.000Z",
+      "snippet": "Fix Docker runtime timeout and update default model list.",
+      "label": "reject",
+      "reason": "Patch for generic agent tool.",
+      "tags": [
+        "adversarial",
+        "patch"
+      ]
+    },
+    {
+      "id": "r093",
+      "title": "v0.7.3",
+      "source": "Browser Use",
+      "url": "https://github.com/browser-use/browser-use/releases/tag/v0-7-3",
+      "published_date": "2026-12-08T18:00:00.000Z",
+      "snippet": "Stealth mode and CAPTCHA handling improvements for browser agents. New API for session reuse.",
+      "label": "reject",
+      "reason": "Generic browser-agent release.",
+      "tags": [
+        "adversarial"
+      ]
+    },
+    {
+      "id": "r094",
+      "title": "Subscribe",
+      "source": "Smashing Newsletter",
+      "url": "https://smashingmagazine.com/the-smashing-newsletter/subscribe",
+      "published_date": "",
+      "snippet": "Subscribe to our newsletter for design systems and AI updates.",
+      "label": "reject",
+      "reason": "Nav/footer.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r095",
+      "title": "About",
+      "source": "Femke.design",
+      "url": "https://femke.design/about",
+      "published_date": "",
+      "snippet": "",
+      "label": "reject",
+      "reason": "Nav link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r096",
+      "title": "Pricing",
+      "source": "Cursor",
+      "url": "https://cursor.com/changelog/pricing",
+      "published_date": "",
+      "snippet": "Plans for individuals and teams. Agent usage and API access included on Pro.",
+      "label": "reject",
+      "reason": "Pricing page nav link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r097",
+      "title": "Docs",
+      "source": "Claude Code",
+      "url": "https://docs.anthropic.com/en/docs/claude-code/docs",
+      "published_date": "",
+      "snippet": "",
+      "label": "reject",
+      "reason": "Nav link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r098",
+      "title": "Careers",
+      "source": "Vercel",
+      "url": "https://vercel.com/blog/careers",
+      "published_date": "",
+      "snippet": "We're hiring across engineering, design and go-to-market.",
+      "label": "reject",
+      "reason": "Careers nav link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r099",
+      "title": "Privacy policy",
+      "source": "OpenAI",
+      "url": "https://openai.com/index/privacy-policy",
+      "published_date": "",
+      "snippet": "",
+      "label": "reject",
+      "reason": "Footer link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r100",
+      "title": "Sign in",
+      "source": "TLDR Design",
+      "url": "https://tldr.tech/design/sign-in",
+      "published_date": "",
+      "snippet": "",
+      "label": "reject",
+      "reason": "Nav link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r101",
+      "title": "Design systems",
+      "source": "Sidebar",
+      "url": "https://sidebar.io/design-systems",
+      "published_date": "",
+      "snippet": "Browse all posts tagged design systems.",
+      "label": "reject",
+      "reason": "Tag nav label.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r102",
+      "title": "Skip to content",
+      "source": "Chrome Developers",
+      "url": "https://developer.chrome.com/blog/skip-to-content",
+      "published_date": "",
+      "snippet": "",
+      "label": "reject",
+      "reason": "Accessibility skip link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r103",
+      "title": "Newsletter archive",
+      "source": "Figmalion",
+      "url": "https://figmalion.com/newsletter-archive",
+      "published_date": "",
+      "snippet": "Past issues of the Figmalion newsletter.",
+      "label": "reject",
+      "reason": "Nav link.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r104",
+      "title": "Sponsor this newsletter",
+      "source": "Sidebar",
+      "url": "https://sidebar.io/sponsor-this-newsletter",
+      "published_date": "",
+      "snippet": "Reach 100,000 designers and developers. Download the media kit.",
+      "label": "reject",
+      "reason": "Marketing nav.",
+      "tags": [
+        "nav"
+      ]
+    },
+    {
+      "id": "r105",
+      "title": "The AI Engineer World's Fair: a recap",
+      "source": "Latent Space",
+      "url": "https://latent.space/p/the-ai-engineer-world-s-fair-a-recap",
+      "published_date": "2026-12-12T06:00:00.000Z",
+      "snippet": "Highlights from three days of talks on agents, evals and inference.",
+      "label": "reject",
+      "reason": "Generic AI event recap."
+    },
+    {
+      "id": "r106",
+      "title": "Why every lab is racing on coding agents: a market map",
+      "source": "Latent Space",
+      "url": "https://latent.space/p/why-every-lab-is-racing-on-coding-agents-a-market-map",
+      "published_date": "2026-12-09T19:00:00.000Z",
+      "snippet": "Competitive landscape of coding agents and funding rounds.",
+      "label": "reject",
+      "reason": "Generic AI industry news."
+    },
+    {
+      "id": "r107",
+      "title": "The AI product strategy playbook",
+      "source": "Lenny's Newsletter",
+      "url": "https://lennysnewsletter.com/p/the-ai-product-strategy-playbook",
+      "published_date": "2026-12-07T08:00:00.000Z",
+      "snippet": "Frameworks for deciding where AI belongs in your roadmap.",
+      "label": "reject",
+      "reason": "Generic product strategy."
+    },
+    {
+      "id": "r108",
+      "title": "Atomic Design workshop dates and pricing",
+      "source": "Brad Frost",
+      "url": "https://bradfrost.com/blog/post/atomic-design-workshop-dates-and-pricing",
+      "published_date": "2026-11-27T21:00:00.000Z",
+      "snippet": "Upcoming public workshops and team training options.",
+      "label": "reject",
+      "reason": "Marketing."
+    },
+    {
+      "id": "r109",
+      "title": "A CSS trick for animated gradient borders",
+      "source": "CSS-Tricks",
+      "url": "https://css-tricks.com/a-css-trick-for-animated-gradient-borders",
+      "published_date": "2026-12-14T10:00:00.000Z",
+      "snippet": "A playful technique using conic gradients and @property.",
+      "label": "reject",
+      "reason": "UI trivia."
+    },
+    {
+      "id": "r110",
+      "title": "Fancy text gradients you can copy and paste",
+      "source": "CSS-Tricks",
+      "url": "https://css-tricks.com/fancy-text-gradients-you-can-copy-and-paste",
+      "published_date": "2026-12-08T23:00:00.000Z",
+      "snippet": "Snippets for gradient text with fallbacks.",
+      "label": "reject",
+      "reason": "UI trivia."
+    },
+    {
+      "id": "r111",
+      "title": "A beginner's guide to React hooks",
+      "source": "Frontend Masters",
+      "url": "https://frontendmasters.com/blog/a-beginner-s-guide-to-react-hooks",
+      "published_date": "2026-12-10T12:00:00.000Z",
+      "snippet": "useState, useEffect and rules of hooks explained.",
+      "label": "reject",
+      "reason": "Beginner tutorial."
+    },
+    {
+      "id": "r112",
+      "title": "What's new in Chrome 14x: speculation rules and scroll markers",
+      "source": "Chrome Developers",
+      "url": "https://developer.chrome.com/blog/what-s-new-in-chrome-14x-speculation-rules-and-scroll-marker",
+      "published_date": "2026-12-16T01:00:00.000Z",
+      "snippet": "Browser release notes.",
+      "label": "reject",
+      "reason": "Browser release without DS focus."
+    },
+    {
+      "id": "r113",
+      "title": "C# 14 and .NET 10 release candidate: what's new",
+      "source": "Microsoft Developer Blog",
+      "url": "https://devblogs.microsoft.com/c-14-and-net-10-release-candidate-what-s-new",
+      "published_date": "2026-12-05T14:00:00.000Z",
+      "snippet": "Language features and performance work.",
+      "label": "reject",
+      "reason": "Unrelated."
+    },
+    {
+      "id": "r114",
+      "title": "Azure DevOps Server 2025 Patch 2",
+      "source": "Microsoft Developer Blog",
+      "url": "https://devblogs.microsoft.com/azure-devops-server-2025-patch-2",
+      "published_date": "2026-12-01T03:00:00.000Z",
+      "snippet": "Security fixes and build agent updates.",
+      "label": "reject",
+      "reason": "Patch notes."
+    },
+    {
+      "id": "r115",
+      "title": "Wave 13: model picker and new pricing",
+      "source": "Windsurf",
+      "url": "https://windsurf.com/changelog/wave-13-model-picker-and-new-pricing",
+      "published_date": "2026-12-11T16:00:00.000Z",
+      "snippet": "New models in the picker and plan changes.",
+      "label": "reject",
+      "reason": "Product update."
+    },
+    {
+      "id": "r116",
+      "title": "LangGraph Platform GA: deploy agents with one click",
+      "source": "LangGraph",
+      "url": "https://blog.langchain.com/langgraph-platform-ga-deploy-agents-with-one-click",
+      "published_date": "2026-12-10T05:00:00.000Z",
+      "snippet": "Managed deployments, observability and scaling for agents.",
+      "label": "reject",
+      "reason": "Generic agent infra."
+    },
+    {
+      "id": "r117",
+      "title": "How design agencies are using AI to win more clients",
+      "source": "Product Disrupt",
+      "url": "https://productdisrupt.com/how-design-agencies-are-using-ai-to-win-more-clients",
+      "published_date": "2026-12-07T18:00:00.000Z",
+      "snippet": "Pitch automation, proposals and AI-generated mood boards.",
+      "label": "reject",
+      "reason": "Agency marketing."
+    },
+    {
+      "id": "r118",
+      "title": "Top 10 AI design tools of the month",
+      "source": "TOOOLS.design",
+      "url": "https://toools.design/top-10-ai-design-tools-of-the-month",
+      "published_date": "2026-12-16T07:00:00.000Z",
+      "snippet": "A roundup of image generators, icon tools and layout assistants.",
+      "label": "reject",
+      "reason": "Listicle."
+    },
+    {
+      "id": "r119",
+      "title": "Dark mode done right: ten colour mistakes",
+      "source": "Medium Design Systems",
+      "url": "https://medium.com/@author/dark-mode-done-right-ten-colour-mistakes",
+      "published_date": "2026-12-09T20:00:00.000Z",
+      "snippet": "Common contrast pitfalls in dark themes.",
+      "label": "reject",
+      "reason": "Listicle/UI trivia."
+    },
+    {
+      "id": "r120",
+      "title": "10 Figma shortcuts you didn't know",
+      "source": "Figmalion",
+      "url": "https://figmalion.com/10-figma-shortcuts-you-didn-t-know",
+      "published_date": "2026-12-06T09:00:00.000Z",
+      "snippet": "Keyboard shortcuts for faster work.",
+      "label": "reject",
+      "reason": "Listicle."
+    }
+  ]
+}
