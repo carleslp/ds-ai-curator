@@ -69,6 +69,7 @@ import {
   type LearningRecommendation,
   type LearningRecommendationDebug
 } from "./learningRecommendation.js";
+import { applyJudgeVerdicts, judgeCandidates, judgeModeFromEnv, toJudgeItem, type JudgeDebug } from "./relevanceJudge.js";
 import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
 import { truncateText } from "./textUtils.js";
 import {
@@ -210,6 +211,8 @@ export type DailyDigestResult = {
   resourceDrops: ResourceDrop[];
   // Article bodies fetched for the shortlist. Debug-only.
   bodyFetch: BodyFetchTelemetry;
+  // Relevance judge verdicts and health. Debug-only.
+  judge: JudgeDebug;
   thesisEngineEnabled: boolean;
   thesisLedgerEnabled: boolean;
   thesisLedgerEntryCount: number;
@@ -516,6 +519,11 @@ function rememberDigest(digest: Digest): void {
   for (const resource of digest.resources) {
     recentSelectedUrls.set(normalizeUrl(resource.url), now);
   }
+}
+
+// The judge can reject an item that an earlier run shipped and cached.
+function citesAnyUrl(digest: Digest, urls: Set<string>): boolean {
+  return [...digest.resources, digest.editorsPick].some((resource) => resource && urls.has(normalizeUrl(resource.url)));
 }
 
 function hasRenderableDigestContent(digest: Digest): boolean {
@@ -1110,6 +1118,10 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
   let resourceRepairs: ResourceFieldRepair[] = [];
   let resourceDrops: ResourceDrop[] = [];
   let bodyFetch: BodyFetchTelemetry = emptyBodyFetchTelemetry();
+  const judgeMode = judgeModeFromEnv();
+  let judge: JudgeDebug = { mode: judgeMode, status: "off", removedUrls: [], verdicts: [], telemetry: null };
+  // Items the judge removed. No later path may bring one back.
+  let judgeRemoved = new Set<string>();
   const synthesisDebug = (
     degraded: boolean,
     degradedReason = "",
@@ -1128,6 +1140,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     | "resourceRepairs"
     | "resourceDrops"
     | "bodyFetch"
+    | "judge"
   > => ({
     usableProviderCount,
     providerWarning,
@@ -1140,7 +1153,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     fallbackSectionsApplied,
     resourceRepairs,
     resourceDrops,
-    bodyFetch
+    bodyFetch,
+    judge
   });
 
   console.log(`Provider config: OPENAI_API_KEY exists? ${hasOpenAIKey}`);
@@ -1168,9 +1182,23 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     console.log(
       `Step 3b: Editorial Qualification completed (${candidatePool.length} qualified, ${qualificationResult.rejectedCandidates.length} rejected).`
     );
-    const { telemetry } = await loadShortlistBodies(candidatePool);
-    bodyFetch = telemetry;
-    console.log(`Step 3c: Article bodies fetched (${bodyFetch.ok}/${bodyFetch.attempted}, ${bodyFetch.durationMs} ms).`);
+    if (judgeMode !== "off") {
+      const shortlisted = await loadShortlistBodies(candidatePool);
+      bodyFetch = shortlisted.telemetry;
+      console.log(`Step 3c: Article bodies fetched (${bodyFetch.ok}/${bodyFetch.attempted}, ${bodyFetch.durationMs} ms).`);
+      const { verdicts, telemetry } = await judgeCandidates(shortlisted.shortlist.map(toJudgeItem));
+      if (judgeMode === "enforce") {
+        const kept = applyJudgeVerdicts(candidatePool, verdicts);
+        const removed = candidatePool.filter((candidate) => !kept.includes(candidate));
+        judgeRemoved = new Set(removed.map(({ url }) => normalizeUrl(url)));
+        candidatePool = kept;
+      }
+      judge = { mode: judgeMode, status: telemetry.status, removedUrls: [...judgeRemoved], verdicts, telemetry };
+      console.log(
+        `Step 3d: Relevance judge (${judgeMode}) ${telemetry.status}: ${telemetry.kept} keep, ${telemetry.borderline} borderline, ` +
+          `${telemetry.rejected} reject, ${telemetry.itemsUnjudged} unjudged; ${judgeRemoved.size} removed.`
+      );
+    }
     console.log("Step 4: Topic classification and editorial scoring started.");
     if (thesisEngineEnabled) {
       const thesisResult = selectEditorialThesis(candidatePool);
@@ -1228,7 +1256,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         evidence: leadSignal?.evidence ?? [],
         qualifiedResources: selectionResult.qualifiedCandidates,
         editorialQualification,
-        allResources: recentCandidatePool,
+        allResources: recentCandidatePool.filter(({ url }) => !judgeRemoved.has(normalizeUrl(url))),
         selectionDecisions: selectionResult.decisions,
         editorialRoles
       },
@@ -1629,7 +1657,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         };
       }
 
-      if (cachedDigest) {
+      if (cachedDigest && !citesAnyUrl(cachedDigest, judgeRemoved)) {
         console.error("Daily digest mode: cachedDigest.");
         const cachedDigestForResponse = applyLearningRecommendation(
           digestForCurrentThesisFlag(cachedDigest, thesisEngineEnabled),
@@ -1814,7 +1842,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       };
     }
 
-    if (cachedDigest) {
+    if (cachedDigest && !citesAnyUrl(cachedDigest, judgeRemoved)) {
       console.error("Daily digest mode: cachedDigest.");
       const cachedDigestForResponse = applyLearningRecommendation(
         digestForCurrentThesisFlag(cachedDigest, thesisEngineEnabled),

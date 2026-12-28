@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { CandidateResource } from "./collectCandidates.js";
 import { getDailyDigest } from "./digestService.js";
-import { buildDebugResponse } from "./digestResponse.js";
+import { buildDebugResponse, dailyDigestStatusCode } from "./digestResponse.js";
 import { renderEmail } from "./emailTemplate.js";
 import { loadShortlistBodies } from "./shortlistBodies.js";
 
@@ -11,20 +11,32 @@ type Article = { feed: string; title: string; url: string; description: string }
 const articles: Article[] = [
   { feed: "design-systems-collective", title: "MCP servers for component metadata", url: "https://medium.com/design-systems-collective/a1", description: "AI agents read design system component metadata through MCP; workflow and implementation notes." },
   { feed: "uxdesign.cc", title: "Accessibility checks for MCP generated screens", url: "https://uxdesign.cc/b2", description: "Accessibility of AI design system output using MCP metadata; workflow checklist." },
-  { feed: "bradfrost", title: "Token semantics agents can follow over MCP", url: "https://bradfrost.com/blog/post/c3", description: "Semantic tokens in a design system exposed to AI via MCP metadata; workflow implementation." }
+  { feed: "bradfrost", title: "Token semantics agents can follow over MCP", url: "https://bradfrost.com/blog/post/c3", description: "Semantic tokens in a design system exposed to AI via MCP metadata; workflow implementation." },
+  { feed: "uxdesign.cc", title: "A walkthrough of the component contract our agents read", url: "https://uxdesign.cc/d4", description: "How to give AI agents design system component context over MCP: a guide with examples, documentation and tokens." }
 ];
+// Fixed once, so that prompts from two runs can be compared.
+const published = new Date(Date.now() - 5 * 864e5).toUTCString();
 const BODY_MARK = "Every component publishes a contract that names its variants";
+// Puts article 1 on this fixture's thesis by its body alone, so Recommended
+// Reading wants it even when selection never saw it.
+const THESIS_TEXT = "<p>For example, agents need structured design system context before they can act safely in a review.</p>";
 const page = (n: number) =>
-  `<html><body><article><h1>Article ${n}</h1>${`<p>${BODY_MARK}, and an agent reads that contract over MCP before it writes any React code for page ${n}.</p>`.repeat(6)}</article></body></html>`;
+  `<html><body><article><h1>Article ${n}</h1>${`<p>${BODY_MARK}, and an agent reads that contract over MCP before it writes any React code for page ${n}.</p>`.repeat(6)}${n === 1 ? THESIS_TEXT : ""}</article></body></html>`;
 
 process.env.VERCEL = "1"; // in-memory thesis ledger
 process.env.GEMINI_API_KEY = "test-key";
 process.env.RECOMMENDED_READING_FETCH_BODIES = "false";
 delete process.env.OPENAI_API_KEY;
 delete process.env.BODY_FETCH_BUDGET_MS;
+delete process.env.RELEVANCE_JUDGE;
 
 type RankCandidate = { title: string; source: string; url: string };
 let rankPrompts: string[] = [];
+let judgePrompts: string[] = [];
+let judgeDown = false;
+let rankDown = false;
+// Titles the mocked judge rejects; it keeps everything else.
+let rejectedTitles: string[] = [];
 let pageResponse: (index: number) => Response | Promise<Response> = () => new Response("", { status: 404 });
 
 function rankReply(prompt: string): string {
@@ -57,6 +69,23 @@ function rankReply(prompt: string): string {
   });
 }
 
+function judgeReply(prompt: string): string {
+  const blocks = [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>\nTitle: (.*)$/gm)];
+  return JSON.stringify(
+    blocks.map(([, id, title]) => ({
+      id: Number(id),
+      dsQuote: `${BODY_MARK}, and an agent reads that contract over MCP`,
+      aiQuote: "an agent reads that contract over MCP before it writes any React code",
+      dsSubstance: 4,
+      aiOrPracticeSubstance: 4,
+      specificity: 4,
+      audienceFit: 4,
+      reason: "JUDGE-REASON",
+      verdict: rejectedTitles.includes(title) ? "reject" : "keep"
+    }))
+  );
+}
+
 const geminiReply = (text: string) =>
   new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] }));
 
@@ -64,7 +93,12 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
   const url = String(input);
   if (url.includes("generativelanguage")) {
     const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+    if (prompt.startsWith("You are a strict relevance judge")) {
+      judgePrompts.push(prompt);
+      return judgeDown ? new Response("bad request", { status: 400 }) : geminiReply(judgeReply(prompt));
+    }
     rankPrompts.push(prompt);
+    if (rankDown) return new Response("bad request", { status: 400 });
     return geminiReply(rankReply(prompt));
   }
   const index = articles.findIndex((article) => article.url === url);
@@ -72,7 +106,7 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
   const items = articles
     .filter(({ feed }) => url.includes(feed) && url.includes("feed"))
     .map(({ title, url: link, description }) =>
-      `<item><title>${title}</title><link>${link}</link><pubDate>${new Date(Date.now() - 5 * 864e5).toUTCString()}</pubDate><description>${description}</description></item>`
+      `<item><title>${title}</title><link>${link}</link><pubDate>${published}</pubDate><description>${description}</description></item>`
     );
   return items.length > 0 ? new Response(`<rss>${items.join("")}</rss>`) : new Response("", { status: 404 });
 }) as typeof fetch;
@@ -85,6 +119,7 @@ console.error = (...args: unknown[]) => void logged.push(args.join(" "));
 async function run(thesisEngine = "true") {
   process.env.THESIS_ENGINE = thesisEngine;
   rankPrompts = [];
+  judgePrompts = [];
   logged.length = 0;
   const result = await getDailyDigest();
   return { result, html: renderEmail(result.digest), debug: buildDebugResponse(result) };
@@ -98,9 +133,9 @@ const withoutBodies = await run();
 assert.equal(withoutBodies.result.mode, "liveGemini");
 const { durationMs, failures, ...counts } = withoutBodies.debug.bodyFetch;
 assert.ok(durationMs >= 0);
-assert.deepEqual(counts, { attempted: 3, ok: 0, blocked: 0, budgetSkipped: 0, failed: 3 });
-assert.deepEqual(failures.map(({ reason }) => reason), ["http-404", "http-404", "http-404"]);
-assert.ok(logged.some((line) => line.includes("[bodyFetch] 3/3 bodies missing")), "missing bodies must be logged");
+assert.deepEqual(counts, { attempted: 4, ok: 0, blocked: 0, budgetSkipped: 0, failed: 4 });
+assert.deepEqual(failures.map(({ reason }) => reason), articles.map(() => "http-404"));
+assert.ok(logged.some((line) => line.includes("[bodyFetch] 4/4 bodies missing")), "missing bodies must be logged");
 
 // Readable, refused and walled pages are counted apart.
 pageResponse = (n) =>
@@ -109,25 +144,25 @@ pageResponse = (n) =>
   : new Response("<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>", { headers: { "content-type": "text/html" } });
 const mixed = await run();
 assert.equal(mixed.debug.bodyFetch.ok, 1);
-assert.equal(mixed.debug.bodyFetch.blocked, 2);
+assert.equal(mixed.debug.bodyFetch.blocked, 3);
 
 // Every body readable: nothing downstream sees it, so the issue is identical.
 pageResponse = htmlPage;
 const withBodies = await run();
-assert.equal(withBodies.debug.bodyFetch.ok, 3);
+assert.equal(withBodies.debug.bodyFetch.ok, 4);
 assert.deepEqual(withBodies.debug.bodyFetch.failures, []);
 assert.equal(withBodies.html, withoutBodies.html);
 assert.deepEqual(withBodies.debug.editorialScores, withoutBodies.debug.editorialScores);
 assert.deepEqual(rankPrompts, [rankPrompts[0]]);
 assert.ok(!rankPrompts[0].includes(BODY_MARK), "bodies must not reach the ranking prompt");
-assert.ok(!JSON.stringify(withBodies.result).includes(BODY_MARK), "bodies must not be stored on candidates");
+assert.ok(!JSON.stringify({ ...withBodies.result, judge: null }).includes(BODY_MARK), "bodies must not be stored on candidates");
 
 // Budget spent: reported as such, and the run goes on.
 process.env.BODY_FETCH_BUDGET_MS = "40";
 pageResponse = () => new Promise<Response>(() => undefined);
 const slow = await run();
 assert.equal(slow.result.mode, "liveGemini");
-assert.equal(slow.debug.bodyFetch.budgetSkipped, 3);
+assert.equal(slow.debug.bodyFetch.budgetSkipped, 4);
 assert.ok(slow.debug.bodyFetch.durationMs < 2000);
 delete process.env.BODY_FETCH_BUDGET_MS;
 pageResponse = htmlPage;
@@ -152,5 +187,123 @@ assert.equal(crashed.shortlist.length, 20);
 assert.equal(crashed.telemetry.error, "boom");
 assert.equal(crashed.telemetry.failed, 15);
 assert.ok(logged[0].includes("boom"));
+
+// --- Relevance judge modes (PR-89) ---
+
+process.env.RECOMMENDED_READING_FETCH_BODIES = "true";
+const [lead, accessibility, , walkthrough] = articles;
+const setMode = (mode?: string) => (mode === undefined ? delete process.env.RELEVANCE_JUDGE : (process.env.RELEVANCE_JUDGE = mode));
+const shown = ({ html }: { html: string }) => articles.filter(({ url }) => html.includes(url)).map(({ title }) => title);
+const telemetryKeys = ["synthesisMode", "degraded", "degradedReason", "providerAttempts", "providerUsed", "providerFailures", "fallbackSectionsApplied"] as const;
+
+// off: no judge call, no body fetch.
+setMode("off");
+const off = await run();
+assert.deepEqual(off.debug.judge, { mode: "off", status: "off", removedUrls: [], verdicts: [], telemetry: null });
+assert.equal(off.debug.bodyFetch.attempted, 0);
+assert.equal(judgePrompts.length, 0);
+const offPrompts = [...rankPrompts];
+assert.deepEqual(shown(off), [lead.title, accessibility.title]);
+assert.equal(off.result.learningRecommendation.recommendedReading?.title, accessibility.title, "fixture: this item reaches Recommended Reading");
+
+// shadow (the default, also for an unknown value): even when the judge rejects
+// everything, or fails, the issue is identical. Only the debug output changes.
+const everything = articles.map(({ title }) => title);
+for (const [mode, down] of [[undefined, false], ["shadow", false], ["enforced", false], ["shadow", true]] as const) {
+  setMode(mode);
+  rejectedTitles = everything;
+  judgeDown = down;
+  const shadow = await run();
+  assert.equal(shadow.html, off.html);
+  assert.deepEqual(shadow.result.digest, off.result.digest);
+  assert.deepEqual(shadow.result.editorialSelection, off.result.editorialSelection);
+  assert.deepEqual(rankPrompts, offPrompts);
+  for (const key of telemetryKeys) assert.deepEqual(shadow.debug[key], off.debug[key], key);
+  assert.equal(shadow.debug.judge.mode, "shadow");
+  assert.equal(shadow.debug.judge.status, down ? "failed" : "ok");
+  assert.equal(shadow.debug.judge.verdicts.length, down ? 0 : 4);
+  assert.equal(shadow.debug.judge.telemetry?.rejected, down ? 0 : 4);
+  assert.deepEqual(shadow.debug.judge.removedUrls, []);
+  assert.equal(judgePrompts.length, 1);
+  assert.ok(judgePrompts[0].includes(BODY_MARK), "the judge reads the article body");
+  assert.ok(!shadow.html.includes("JUDGE-REASON"));
+}
+judgeDown = false;
+
+// enforce: a reject reaches neither Gemini, the thesis, nor the email. This one
+// is the item Recommended Reading would otherwise bring back.
+setMode("enforce");
+rejectedTitles = [accessibility.title];
+const enforced = await run();
+assert.equal(enforced.result.mode, "liveGemini");
+assert.deepEqual(enforced.debug.judge.removedUrls, [accessibility.url]);
+assert.ok(!rankPrompts.some((prompt) => prompt.includes(accessibility.url)));
+assert.ok(!enforced.html.includes(accessibility.url) && !enforced.html.includes(accessibility.title));
+assert.ok(!JSON.stringify(enforced.result.digest).includes(accessibility.url));
+assert.ok(!enforced.result.editorialSelection.some(({ url }) => url === accessibility.url));
+assert.equal(enforced.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
+assert.ok(!JSON.stringify(enforced.result.learningRecommendation.teachingCandidatesConsidered).includes(accessibility.url));
+assert.ok(!enforced.html.includes("JUDGE-REASON"));
+
+// enforce, rejecting the lead, with THESIS_ENGINE off as well.
+rejectedTitles = [lead.title];
+for (const engine of ["true", "false"]) {
+  const withoutLead = await run(engine);
+  assert.equal(withoutLead.result.mode, "liveGemini");
+  assert.ok(!withoutLead.html.includes(lead.url) && !rankPrompts[0].includes(lead.url));
+}
+
+// enforce, then every ranking provider fails: the fallback issue has no reject either.
+rankDown = true;
+const fallback = await run();
+assert.equal(fallback.result.mode, "candidateFallback");
+assert.ok(fallback.result.digest.resources.length + (fallback.result.digest.editorsPick ? 1 : 0) > 0);
+assert.ok(!JSON.stringify(fallback.result.digest).includes(lead.url));
+rankDown = false;
+
+// enforce with a failed judge: fails open, visibly.
+judgeDown = true;
+const failedOpen = await run();
+assert.deepEqual(shown(failedOpen), shown(off));
+assert.equal(failedOpen.debug.judge.status, "failed");
+assert.equal(failedOpen.debug.judge.telemetry?.failedOpen, true);
+assert.ok(logged.some((line) => line.includes("[relevanceJudge] FAILED, failing open")));
+judgeDown = false;
+
+// enforce, everything rejected: the existing no-candidates path, never a send.
+rejectedTitles = everything;
+const none = await run();
+assert.equal(none.result.mode, "candidateFallbackEmptySelection");
+assert.equal(none.result.synthesisMode, "candidateFallback");
+assert.deepEqual(none.result.fallbackSectionsApplied, ["candidateFallbackDigest", "emptySelection"]);
+assert.equal(dailyDigestStatusCode(none.result, false), 503);
+assert.equal(rankPrompts.length, 0, "nothing to rank");
+assert.deepEqual(none.result.digest.resources, []);
+assert.equal(none.result.digest.editorsPick, null);
+assert.equal(none.result.learningRecommendation.recommendedReading, null);
+assert.deepEqual(shown(none), []);
+assert.equal(none.debug.judge.telemetry?.rejected, 4);
+assert.equal(none.debug.judge.removedUrls.length, 4);
+
+// Same, then a later step breaks: the cached issue cites rejected items, so it
+// is not served. The control shows the cache is served when nothing was removed.
+const crashAt = async (step: string) => {
+  const quiet = console.log;
+  console.log = (...args: unknown[]) => {
+    if (String(args[0]).startsWith(step)) throw new Error("injected failure");
+  };
+  try {
+    return await run();
+  } finally {
+    console.log = quiet;
+  }
+};
+const afterRejects = await crashAt("Step 5:");
+assert.equal(afterRejects.result.mode, "emergencyFallback");
+assert.deepEqual(shown(afterRejects), []);
+rejectedTitles = [];
+const beforeJudge = await crashAt("Step 3:");
+assert.equal(beforeJudge.result.mode, "cachedDigest");
+assert.ok(shown(beforeJudge).length > 0);
 
 process.stdout.write("Judge wiring test passed.\n");

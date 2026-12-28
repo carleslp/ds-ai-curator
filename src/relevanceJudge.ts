@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ShortlistedCandidate } from "./shortlistBodies.js";
 import { fetchWithSingleRetry, redactApiKey } from "./rankAndSummarize.js";
 
 // Content-based relevance judge. Everything it returns is DEBUG-ONLY: verdicts,
@@ -157,6 +158,46 @@ export function applyJudgeVerdicts<T extends { url: string }>(
   return candidates
     .filter((candidate) => severityOf(candidate) < severity.reject)
     .sort((a, b) => severityOf(a) - severityOf(b));
+}
+
+//   off:     no judge call and no body fetch.
+//   shadow:  verdicts are recorded and nothing else changes.
+//   enforce: rejects are removed before selection.
+export type JudgeMode = "off" | "shadow" | "enforce";
+
+export function judgeModeFromEnv(): JudgeMode {
+  const value = (process.env.RELEVANCE_JUDGE ?? "").trim().toLowerCase();
+  if (value === "off" || value === "shadow" || value === "enforce") return value;
+  if (value) console.error(`[relevanceJudge] Unknown RELEVANCE_JUDGE value "${value}"; using "shadow".`);
+  return "shadow";
+}
+
+// What /api/debug-digest shows. Never rendered to readers.
+export type JudgeDebug = {
+  mode: JudgeMode;
+  status: "off" | JudgeTelemetry["status"];
+  // Rejected items taken out of the run. Always empty unless mode is "enforce".
+  removedUrls: string[];
+  verdicts: JudgeVerdict[];
+  telemetry: JudgeTelemetry | null;
+};
+
+// Some feeds publish the whole post. Text this long is more than the 280-character
+// teaser, so it can stand in for a page that could not be fetched.
+const minFeedBodyChars = 500;
+
+// Our own scores, category and evidence label are left out on purpose: the judge
+// must not be influenced by the keyword path it checks.
+export function toJudgeItem({ candidate, articleBody }: ShortlistedCandidate): JudgeItem {
+  const body = articleBody ?? (candidate.rawText.length >= minFeedBodyChars ? candidate.rawText : undefined);
+  return {
+    url: candidate.url,
+    title: candidate.title,
+    source: candidate.source,
+    published_date: candidate.published_date,
+    snippet: candidate.snippet,
+    ...(body ? { body } : {})
+  };
 }
 
 const judgeModel = "gemini-2.5-flash";
