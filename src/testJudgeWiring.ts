@@ -253,6 +253,17 @@ assert.equal(enforced.result.learningRecommendation.recommendedReading?.title, w
 assert.ok(!JSON.stringify(enforced.result.learningRecommendation.teachingCandidatesConsidered).includes(accessibility.url));
 assert.ok(!enforced.html.includes("JUDGE-REASON"));
 
+// PR-109: articles the judge read and kept are not discarded for sharing one
+// of the fixed contribution sentences. Without the judge they still are.
+const [, , tokenArticle] = articles;
+rejectedTitles = [];
+const allKept = await run();
+assert.deepEqual(shown(allKept), [lead.title, accessibility.title, tokenArticle.title]);
+assert.equal(allKept.result.evidenceReasoning.discardedCount, 0);
+assert.equal(off.result.evidenceReasoning.discardedCount, 2);
+const saidOnce = allKept.result.narrativeExtraction.supportingObservations;
+assert.equal(new Set(saidOnce).size, saidOnce.length, "a shared contribution is written once");
+
 // enforce, rejecting the lead, with THESIS_ENGINE off as well.
 rejectedTitles = [lead.title];
 for (const engine of ["true", "false"]) {

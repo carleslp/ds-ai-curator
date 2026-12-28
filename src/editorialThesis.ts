@@ -854,8 +854,15 @@ function reasonEvidence(items: EvidenceCandidate[], leadUrl: string): {
     const contributionKey = normalizedContribution(uniqueContribution);
     const duplicate = contributionOwners.get(contributionKey);
     const isLead = item.candidate.url === leadUrl;
+    // The contribution is one of a few fixed sentences picked by teaser
+    // keywords. Two articles the judge read and kept are not the same article
+    // because they share one, unless they also share a publisher.
+    const readSeparately =
+      item.decision.articleEvidence &&
+      duplicate?.decision.articleEvidence &&
+      sourceFamilyFor(item.candidate) !== sourceFamilyFor(duplicate.candidate);
 
-    if (duplicate && !isLead) {
+    if (duplicate && !isLead && !readSeparately) {
       discarded.push(item);
       entries.push({
         title: item.evidence.resourceRef.title,
@@ -871,7 +878,7 @@ function reasonEvidence(items: EvidenceCandidate[], leadUrl: string): {
     }
 
     kept.push(item);
-    contributionOwners.set(contributionKey, item);
+    if (!duplicate) contributionOwners.set(contributionKey, item);
     entries.push({
       title: item.evidence.resourceRef.title,
       url: item.evidence.resourceRef.url,

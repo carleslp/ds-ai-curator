@@ -51,10 +51,9 @@ function compact(value: string, maxLength: number): string {
 }
 
 function keptContributions(evidenceReasoning: EvidenceReasoningDebug): string[] {
-  return evidenceReasoning.entries
-    .filter((entry) => entry.status === "kept")
-    .map((entry) => entry.uniqueContribution)
-    .filter(Boolean);
+  // Two kept articles can share a contribution. It is still said only once.
+  const contributions = evidenceReasoning.entries.filter((entry) => entry.status === "kept").map((entry) => entry.uniqueContribution);
+  return [...new Set(contributions)].filter(Boolean);
 }
 
 function sourceInputsUsed(input: NarrativeExtractionInput): string[] {
