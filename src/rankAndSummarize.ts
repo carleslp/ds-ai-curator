@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
+import { signalNeeds } from "./carriedSections.js";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
 import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
@@ -671,14 +672,23 @@ function toPublicDigest(rankedDigest: RepairedRankedDigest, candidates: Candidat
 // PR-103). What selection still requires of it is required here too: AI in an
 // evidence format such as a paper or a release, direct Design System evidence,
 // no beginner content. Release notes and repeated titles are refused either way.
-function assertSelectedFromCandidates(
-  resources: RepairedRankedResource[],
+//
+// A refused resource is dropped and recorded, like one with an unusable field
+// (PR-127). The answer is still thrown away when it cites a URL that was not in
+// the input, when nothing is left, or when the Signal rests on what was dropped.
+function dropBelowThreshold(
+  parsed: ParsedRankedDigest,
   candidates: CandidateResource[],
   articleRead: ReadonlySet<string> = new Set()
-) {
+): ParsedRankedDigest {
+  const { resources, theSignal } = parsed.rankedDigest;
   const candidateByUrl = new Map(candidates.map((candidate) => [candidate.url, candidate]));
   const invalid = resources.filter((resource) => !candidateByUrl.has(resource.url));
-  const normalizedTitles = resources.map((resource) => resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+  if (invalid.length > 0) {
+    throw new Error(`LLM selected URLs not present in candidates: ${invalid.map((item) => item.url).join(", ")}`);
+  }
+
+  const keptTitles = new Set<string>();
   const storybookReleaseSignals = [
     "storybook ai",
     "mcp",
@@ -692,8 +702,7 @@ function assertSelectedFromCandidates(
     "qa automation",
     "accessibility automation"
   ];
-  // Why each resource is refused, for the error text only (PR-125).
-  const lowQuality = resources.flatMap((resource) => {
+  const refusals = resources.map((resource) => {
     const text = `${resource.title} ${resource.source} ${resource.url} ${resource.summary} ${
       resource.design_system_angle
     } ${resource.directDesignSystemEvidence}`.toLowerCase();
@@ -704,8 +713,7 @@ function assertSelectedFromCandidates(
       isReleaseNote &&
       text.includes("storybook") &&
       storybookReleaseSignals.some((signal) => text.includes(signal));
-    const isDuplicate =
-      normalizedTitles.filter((title) => title === resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()).length > 1;
+    const normalizedTitle = resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
     const candidate = candidateByUrl.get(resource.url);
     const wasRead = articleRead.has(resource.url);
@@ -718,22 +726,40 @@ function assertSelectedFromCandidates(
       !wasRead && !designSystemEvidenceForText(text) && "no Design System evidence",
       maturityLevelForText(text) === "basic" && "reads as beginner content",
       isReleaseNote && !relevantStorybookRelease && "release note without a relevant Storybook signal",
-      isDuplicate && "duplicate title"
+      keptTitles.has(normalizedTitle) && "duplicate title"
     ].filter((reason) => reason !== false);
-    return reasons.length > 0 ? [{ title: resource.title, reasons }] : [];
+    if (reasons.length === 0) keptTitles.add(normalizedTitle);
+    return reasons.join("; ");
   });
 
-  if (invalid.length > 0) {
-    throw new Error(`LLM selected URLs not present in candidates: ${invalid.map((item) => item.url).join(", ")}`);
-  }
+  const kept = resources.filter((_resource, position) => !refusals[position]);
+  if (kept.length === resources.length) return parsed;
 
-  if (lowQuality.length > 0) {
-    throw new Error(
-      `LLM selected resources below editorial threshold: ${lowQuality
-        .map(({ title, reasons }) => `${title} (${reasons.join("; ")})`)
-        .join(", ")}`
-    );
-  }
+  const dropped = resources.filter((_resource, position) => refusals[position]);
+  const summary = `LLM selected resources below editorial threshold: ${resources
+    .flatMap(({ title }, position) => (refusals[position] ? [`${title} (${refusals[position]})`] : []))
+    .join(", ")}`;
+  if (kept.length === 0) throw new Error(summary);
+  if (signalNeeds(theSignal, kept, dropped)) throw new Error(`${summary}. theSignal rests on a dropped resource.`);
+
+  // Positions in the model's own list, which still counts earlier drops.
+  const alreadyDropped = new Set(parsed.resourceDrops.map(({ index }) => index));
+  const positions = Array.from({ length: resources.length + alreadyDropped.size }, (_item, index) => index).filter(
+    (index) => !alreadyDropped.has(index)
+  );
+  console.warn(`${summary}. Dropped; ${kept.length} resource(s) kept.`);
+  return {
+    rankedDigest: { ...parsed.rankedDigest, resources: kept },
+    resourceRepairs: parsed.resourceRepairs.filter(({ index }) => !refusals[positions.indexOf(index)]),
+    resourceDrops: [
+      ...parsed.resourceDrops,
+      ...resources.flatMap(({ title, url }, position) =>
+        refusals[position]
+          ? [{ index: positions[position], title, url, reason: `Below editorial threshold: ${refusals[position]}.`, violations: [] }]
+          : []
+      )
+    ]
+  };
 }
 
 // Diagnostic detail for one Zod issue: which field, what the model actually
@@ -1002,8 +1028,11 @@ export async function rankAndSummarizeWithOpenAI(
     }
   });
 
-  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(response.output_text), "openAI", articleRead);
-  assertSelectedFromCandidates(rankedDigest.resources, candidates, articleRead);
+  const { rankedDigest, resourceRepairs, resourceDrops } = dropBelowThreshold(
+    parseRankedDigest(JSON.parse(response.output_text), "openAI", articleRead),
+    candidates,
+    articleRead
+  );
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }
 
@@ -1108,8 +1137,11 @@ export async function rankAndSummarizeWithGemini(
     throw new Error("Gemini response did not include text.");
   }
 
-  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(text), "gemini", articleRead);
-  assertSelectedFromCandidates(rankedDigest.resources, candidates, articleRead);
+  const { rankedDigest, resourceRepairs, resourceDrops } = dropBelowThreshold(
+    parseRankedDigest(JSON.parse(text), "gemini", articleRead),
+    candidates,
+    articleRead
+  );
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }
 
@@ -1193,7 +1225,10 @@ export async function rankAndSummarizeWithGroq(
     // The parser's message can quote model text; keep it out of telemetry.
     throw new Error("Groq response was not valid JSON.");
   }
-  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(parsed, "groq", articleRead);
-  assertSelectedFromCandidates(rankedDigest.resources, candidates, articleRead);
+  const { rankedDigest, resourceRepairs, resourceDrops } = dropBelowThreshold(
+    parseRankedDigest(parsed, "groq", articleRead),
+    candidates,
+    articleRead
+  );
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }

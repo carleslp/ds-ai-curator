@@ -56,6 +56,7 @@ A redeploy is needed for a changed value to take effect.
 - `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
 - `pipelineCounts.staleDroppedCount`: dated items dropped for being older than `CURATOR_MAX_AGE_DAYS`, including those dated from their own page (`datedFromPageCount` says how many were). Items with no date anywhere are not affected.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.
+- `resourceDrops`: items the ranking model returned that failed a check, with the reason. They get no card and the rest of the answer is used. `degraded` is `true`; the status stays 200 when the first provider answered, and is 503 when a later one did. If nothing is left, or the Signal opens on a dropped item, the whole answer counts as failed instead.
 
 ## Groq failover (optional)
 

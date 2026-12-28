@@ -257,8 +257,31 @@ try {
   await refused({ ...unscored, directDesignSystemEvidence: " " }, essayInput, "empty directDesignSystemEvidence");
   answerWith(unscored);
   await assert.rejects(rankAndSummarizeWithGemini([fixtures[0]], read), /not present in candidates/);
+
+  // PR-127: one refused resource is dropped with its reason; the rest ships.
+  const other = { ...mockedDigest.resources[0], title: fixtures[0].title, source: fixtures[0].source, url: fixtures[0].url };
+  const both = [fixtures[0], essayInput];
+  answerWith({ ...other, summary: 7 }, essay, other);
+  const partial = await rankAndSummarizeWithGemini(both);
+  assert.deepEqual(partial.digest.resources.map(({ url }) => url), [other.url]);
+  assert.deepEqual(partial.resourceDrops.map(({ index }) => index), [0, 1], "positions in the model's own list");
+  assert.deepEqual(partial.resourceDrops[1], {
+    index: 1, title: essay.title, url: essay.url, reason: "Below editorial threshold: no AI evidence.", violations: []
+  });
+  // A repeated title keeps its first copy.
   answerWith(unscored, unscored);
-  await assert.rejects(rankAndSummarizeWithGemini([essayInput], read), /duplicate title/);
+  const once = await rankAndSummarizeWithGemini([essayInput], read);
+  assert.equal(once.digest.resources.length, 1);
+  assert.match(once.resourceDrops[0].reason, /duplicate title/);
+  // Still thrown away: a Signal that rests on the dropped article, an invented URL.
+  mockedDigest.theSignal = `The ${essay.source} article ties drift to missing rules. Teams notice late.`;
+  answerWith(other, essay);
+  await assert.rejects(rankAndSummarizeWithGemini(both), /no AI evidence\)\. theSignal rests on a dropped resource/);
+  mockedDigest.theSignal = `Drift starts in missing rules. The ${essay.source} article dates it.`;
+  answerWith(other, essay);
+  assert.equal((await rankAndSummarizeWithGemini(both)).resourceDrops.length, 1, "PR-122 cuts the second sentence later");
+  answerWith(other, { ...essay, url: "https://example.com/invented" });
+  await assert.rejects(rankAndSummarizeWithGemini(both), /not present in candidates/);
 } finally {
   globalThis.fetch = realFetch;
   if (realKey === undefined) delete process.env.GEMINI_API_KEY;

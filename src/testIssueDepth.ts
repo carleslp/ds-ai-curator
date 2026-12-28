@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { DailyDigestResult } from "./digestService.js";
-import { buildDebugResponse } from "./digestResponse.js";
+import { buildDebugResponse, dailyDigestStatusCode } from "./digestResponse.js";
 import { renderEmail } from "./emailTemplate.js";
 import { loadLiveRejections } from "./liveRejections.js";
 import { curatedSources } from "./sources.js";
@@ -232,7 +232,23 @@ const kept = await run();
 assert.equal(kept.result.mode, "liveGemini");
 assert.equal(kept.result.degraded, false);
 assert.deepEqual([kept.pick, ...kept.others].sort(), sources([bradFrost, sparkbox, sidebar]));
+
+// One refused article does not take the answer with it (PR-127), and nothing in
+// the issue cites it.
+rewritten = { [sparkbox.title]: { directDesignSystemEvidence: " " } };
+supportingSignals = [ownSignals[0], ownSignals[1], "The Sparkbox Foundry article says drift starts early."];
+theSignal = "Component contracts now decide whether agents reuse a system. The Sparkbox Foundry article dates the drift.";
+const dropped = await run();
+assert.equal(dropped.result.mode, "liveGemini");
+assert.deepEqual([dropped.pick, ...dropped.others].sort(), sources([bradFrost, sidebar]));
+assert.deepEqual(dropped.debug.resourceDrops.map(({ url }) => url), [sparkbox.url]);
+assert.equal(dropped.result.degraded, true);
+assert.equal(dailyDigestStatusCode(dropped.result, false), 200);
+assert.deepEqual(dropped.debug.omittedByModel, [], "dropped here, not left out by the model");
+assert.ok(dropped.html.includes("Component contracts now decide") && !dropped.html.includes("The Sparkbox Foundry article"));
 rewritten = {};
+supportingSignals = ownSignals;
+theSignal = ownSignal;
 
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);

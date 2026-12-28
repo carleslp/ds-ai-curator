@@ -139,6 +139,13 @@ function dropUntraceableSignal(carried: CarriedSections, displayed: readonly Nam
   };
 }
 
+// Whether taking `dropped` out leaves the Signal nothing to stand on: its first
+// sentence cites one of them, so dropUntraceableSignals() would remove it whole.
+export function signalNeeds(theSignal: string, kept: readonly Named[], dropped: readonly Named[]): boolean {
+  const [first] = splitSentences(cleanText(theSignal));
+  return Boolean(first && hiddenCitation(first, kept, dropped) && !hiddenCitation(first, [...kept, ...dropped], []));
+}
+
 // The Signal and each supporting signal are claims about articles, so those
 // articles have to be in the issue. What shows is known only once the issue is
 // assembled, which is why this runs after prepareCarriedSections(). Removal

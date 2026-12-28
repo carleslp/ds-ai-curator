@@ -16,7 +16,7 @@ export type EmptySelectionDebug = {
 
 const total = (v: JudgeVerdict) => v.dsSubstance + v.aiOrPracticeSubstance + v.specificity + v.audienceFit;
 
-// What the ranking step demands of every item (assertSelectedFromCandidates).
+// What the ranking step demands of every item (dropBelowThreshold).
 // Checked first, because an item that fails it cannot be published anyway. The
 // source name is left out: "Design Systems Collective" is not evidence.
 function contractRefusal({ title, snippet }: CandidateResource): string {
