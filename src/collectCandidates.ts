@@ -545,27 +545,72 @@ export function titleFromCardHtml(cardHtml: string): string {
   return decodeEntities(stripTags(cardHtml));
 }
 
-function parseHtmlItems(html: string, source: CuratedSource): UnscoredCandidateResource[] {
-  const pageTitle = textBetween(html, "title") ?? source.name;
-  const links = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+// Text that belongs to a link's own card, never to the page. Looks inside the
+// anchor first, then inside the nearest enclosing <article>/<li> — but only
+// when that element is a card for this one link (a single distinct href), so
+// a list wrapper full of other links cannot lend its paragraph to this one.
+function firstParagraph(html: string, title: string): string {
+  for (const match of html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const text = stripTags(match[1]);
+    if (text && text !== title) {
+      return text;
+    }
+  }
+  return "";
+}
+
+function enclosingCardHtml(html: string, linkStart: number, linkEnd: number): string {
+  let best = "";
+  let bestOpen = -1;
+  for (const tag of ["article", "li"]) {
+    const open = html.slice(0, linkStart).toLowerCase().lastIndexOf(`<${tag}`);
+    if (open < 0 || open < bestOpen) continue;
+    const closeTag = `</${tag}>`;
+    const closedBefore = html.slice(open, linkStart).toLowerCase().includes(closeTag);
+    const close = html.toLowerCase().indexOf(closeTag, linkEnd);
+    if (closedBefore || close < 0) continue;
+    bestOpen = open;
+    best = html.slice(open, close + closeTag.length);
+  }
+  if (!best) return "";
+  const hrefs = new Set([...best.matchAll(/<a\b[^>]*href=["']([^"']+)["']/gi)].map((m) => m[1]));
+  return hrefs.size <= 1 ? best : "";
+}
+
+export function parseHtmlItems(html: string, source: CuratedSource): UnscoredCandidateResource[] {
+  const links = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
 
   return links
     .map((match): UnscoredCandidateResource | undefined => {
-      const url = absoluteUrl(match[1], source.url);
-      const title = titleFromCardHtml(match[2]);
+      const attrs = match[1];
+      const href = attrs.match(/\bhref=["']([^"']+)["']/i)?.[1];
+      if (!href) {
+        return undefined;
+      }
+
+      const url = absoluteUrl(href, source.url);
+      const ariaLabel = decodeEntities(attrs.match(/\baria-label=["']([^"']+)["']/i)?.[1] ?? "");
+      let title = titleFromCardHtml(match[2]);
+      if (title.length < 12 && ariaLabel.length >= 12) {
+        title = ariaLabel;
+      }
 
       if (!url || !title || title.length < 12) {
         return undefined;
       }
+
+      const linkStart = match.index ?? 0;
+      const card = enclosingCardHtml(html, linkStart, linkStart + match[0].length);
+      const snippet = truncateText(firstParagraph(match[2], title) || firstParagraph(card, title), 280);
 
       return {
         title,
         url,
         source: source.name,
         published_date: "",
-        snippet: pageTitle,
-        cleanSummary: truncateText(pageTitle, 280),
-        rawText: `${title} ${pageTitle}`,
+        snippet,
+        cleanSummary: snippet,
+        rawText: snippet ? `${title} ${snippet}` : title,
         sourceTier: source.tier,
         sourceScore: source.sourceScore
       };

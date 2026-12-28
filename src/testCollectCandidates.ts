@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { parseFeedItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+import { parseFeedItems, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+
+const htmlSource = { name: "Example Blog", url: "https://blog.example.com/", kind: "html", tier: "tier1", sourceScore: 4 } as never;
 
 // PR-10: reject scraping artifacts (nav/breadcrumb fragments from HTML doc
 // pages) before they become candidates, using structural signals rather than
@@ -100,5 +102,31 @@ const dcFeed = `<rss><channel><item><title>Design tokens in practice</title><lin
 const dcItems = parseFeedItems(dcFeed, { name: "T", url: "https://example.com/feed", kind: "rss", tier: "tier1", sourceScore: 5 } as never);
 assert.equal(dcItems.length, 1);
 assert.equal(dcItems[0].published_date, "2026-12-15T09:00:00+00:00");
+
+// PR-47: HTML items must not inherit the page <title> as snippet/summary/rawText.
+// The page title says "Design Systems and AI" for every link on the page, which
+// made nav links look on-topic. Only text from the link/card itself may be used.
+const pr47Html = `<html><head><title>Design Systems and AI Weekly</title></head><body>
+<ul class="menu"><li><a href="/pricing-and-plans">Pricing and plans overview</a></li></ul>
+<article class="card"><h2><a href="/posts/token-pipelines">Token pipelines in practice</a></h2>
+<p>How we sync tokens from Figma into code every night.</p><a href="/posts/token-pipelines">Read more</a></article>
+<a href="/posts/bare-link" aria-label="Bare link with an aria label">x</a>
+<a href="/posts/plain-card">A plain card link with no summary</a>
+</body></html>`;
+const pr47Items = parseHtmlItems(pr47Html, htmlSource);
+assert.ok(pr47Items.length >= 3, "Expected the card items to be extracted.");
+for (const item of pr47Items) {
+  for (const field of [item.snippet, item.cleanSummary, item.rawText]) {
+    assert.ok(!/Design Systems and AI Weekly/i.test(field), `Item "${item.title}" inherited the page title: "${field}"`);
+  }
+}
+const pricing = pr47Items.find((item) => item.url.endsWith("/pricing-and-plans"))!;
+assert.equal(pricing.snippet, "", "A bare nav-style link has no card text, so its snippet must be empty.");
+assert.equal(pricing.rawText, pricing.title, "rawText for a bare link is just its own title.");
+const tokens = pr47Items.find((item) => item.url.endsWith("/token-pipelines"))!;
+assert.equal(tokens.snippet, "How we sync tokens from Figma into code every night.", "Snippet should come from the paragraph inside the same article card.");
+assert.ok(tokens.rawText.includes("Token pipelines in practice") && tokens.rawText.includes("sync tokens"));
+const aria = pr47Items.find((item) => item.url.endsWith("/bare-link"));
+assert.equal(aria?.title, "Bare link with an aria label", "aria-label is preferred when the anchor text is too short to be a title.");
 
 console.log("Collect candidates test passed.");
