@@ -479,7 +479,7 @@ export function renderEmail(digest: Digest): string {
                       Design Systems · Artificial Intelligence
                     </div>
                     <div style="font-size:11px;color:rgba(255,255,255,0.75);margin-top:6px;${FONT_BODY}">
-                      ${escapeHtml(digest.date)}
+                      ${escapeHtml(formatDisplayDate(digest.date) || digest.date)}
                     </div>
                   </td>
                 </tr>

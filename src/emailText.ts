@@ -68,7 +68,7 @@ function cardLines(card: NonNullable<Digest["editorsPick"]>, detailed: boolean):
 export function buildPlainText(digest: Digest): string {
   const rec = digest.learningRecommendation;
   const parts = [
-    `DS × AI Curator\n${cleanText(digest.date)}`,
+    `DS × AI Curator\n${formatDisplayDate(digest.date) || cleanText(digest.date)}`,
     section("The Week", [cleanText(digest.trend_summary)]),
     section("The Signal", [cleanText(digest.theSignal || digest.executiveBrief)]),
     digest.editorsPick ? section("Editor's Pick", cardLines(digest.editorsPick, true)) : "",

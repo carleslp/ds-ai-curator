@@ -163,6 +163,14 @@ assert.equal(formatDisplayDate("2026-12-22T23:59:59Z"), "22 Dec 2026");
 assert.equal(formatDisplayDate(""), "");
 assert.equal(formatDisplayDate(undefined), "");
 assert.equal(formatDisplayDate("not a date"), "");
+// PR-133: the issue date reads the same way, in the HTML and in the text part.
+for (const [date, expected] of [["2026-12-28", "28 Dec 2026"], ["Undated issue", "Undated issue"]]) {
+  const dated = withEditorialSections({ date, trend_summary: "Testing the header date.", resources: [] });
+  for (const output of [renderEmail(dated), buildPlainText(dated)]) {
+    assert.ok(output.includes(expected), expected);
+    assert.ok(expected === date || !output.includes(date), "no raw ISO date");
+  }
+}
 console.log("Date formatting checks passed.");
 
 // PR-72: accent used for text on white must meet WCAG AA (4.5:1) and links must not rely on colour alone.
