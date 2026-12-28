@@ -29,10 +29,6 @@ export type EditorialRoleAssignment = {
   url: string;
   source: string;
   primaryRole: EditorialRole;
-  // The primary role by the category declared in sources.ts. Collection calls a
-  // source it does not know "Official", which made every practitioner's essay
-  // Evidence. Only the Editor's Pick check reads this.
-  pickRole: EditorialRole;
   possibleEditorialRoles: EditorialRoleFit[];
 };
 
@@ -360,6 +356,8 @@ function primaryRoleFor(fits: EditorialRoleFit[]): EditorialRole {
   return fits[0]?.role ?? "Ignore";
 }
 
+// Collection calls a source it does not know "Official", which made every
+// practitioner's essay Evidence. The category declared in sources.ts wins there.
 const declaredCategories = new Map(curatedSources.map(({ name, category }) => [name, category]));
 
 function withDeclaredCategory(candidate: CandidateResource): CandidateResource {
@@ -375,9 +373,7 @@ export function assignEditorialRoles(params: AssignEditorialRolesParams): Editor
 
   const roleAssignments = params.candidates.map((candidate): EditorialRoleAssignment => {
     const key = normalizeUrl(candidate.url);
-    const fitsFor = (item: CandidateResource) =>
-      roleFitsFor(item, qualificationByUrl.get(key), selectionByUrl.get(key), topicsByUrl.get(key));
-    const fits = fitsFor(candidate);
+    const fits = roleFitsFor(withDeclaredCategory(candidate), qualificationByUrl.get(key), selectionByUrl.get(key), topicsByUrl.get(key));
     const primaryRole = primaryRoleFor(fits);
     roleCounts[primaryRole] += 1;
 
@@ -386,7 +382,6 @@ export function assignEditorialRoles(params: AssignEditorialRolesParams): Editor
       url: candidate.url,
       source: candidate.source,
       primaryRole,
-      pickRole: primaryRoleFor(fitsFor(withDeclaredCategory(candidate))),
       possibleEditorialRoles: fits
     };
   });

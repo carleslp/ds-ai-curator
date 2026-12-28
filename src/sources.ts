@@ -6,9 +6,10 @@ export type CuratedSource = {
   kind: "rss" | "html" | "arxiv";
   tier: 1 | 2 | 3;
   sourceScore: 1 | 2 | 3 | 4 | 5;
-  // What the source publishes. Read only when deciding the Editor's Pick, and
-  // only where collection found nothing better than its "Official" default.
-  // Selection, scoring and Recommended Reading do not read it.
+  // What the source publishes. Read when assigning editorial roles (for the
+  // Editor's Pick and Recommended Reading), and only where collection found
+  // nothing better than its "Official" default. Selection and scoring do not
+  // read it.
   category: SourceCategory;
 };
 

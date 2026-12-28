@@ -212,4 +212,18 @@ teaserFeeds = [reaching.source];
 assert.equal(decisionOn(await run(), reaching).editorialMissionMatch, false);
 teaserFeeds = [];
 
+// --- Practitioner essays can be Recommended Reading (PR-153) ---
+
+const roleOf = ({ url }: Article) => issue.result.editorialRoles.roleAssignments.find((item) => item.url === url)!.primaryRole;
+assert.deepEqual([checks, reaching].map(roleOf), ["Teaching", "Teaching"], "was: Evidence");
+assert.equal(roleOf(styleDictionary), "Evidence");
+const teachingRejection = ({ result }: Run, { url }: Article) =>
+  result.learningRecommendation.teachingCandidatesRejected.find((item) => item.url === url)?.reason ?? "";
+assert.match(teachingRejection(issue, styleDictionary), /role is Evidence, not Teaching/);
+assert.doesNotMatch(teachingRejection(issue, checks), /role is Evidence/);
+// It still has to be an article the judge backed with a verified quote.
+teaserFeeds = [reaching.source];
+assert.match(teachingRejection(await run(), reaching), /did not back it with a verified quote/);
+teaserFeeds = [];
+
 report("Feed articles test passed.");

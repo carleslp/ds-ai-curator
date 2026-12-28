@@ -219,22 +219,21 @@ assert.deepEqual(changed.map(({ name, category }) => [name, category]), [
   ["Brad Frost", "Practical"]
 ]);
 for (const { name, category } of curatedSources) if (/Releases$|^GitHub|Playwright MCP/.test(name)) assert.equal(category, "Official", name);
-// It opens the Pick to an essay and nothing else: scores, gates and the role
-// other sections read stay as they were.
+// It sets the role, which the Pick and Recommended Reading read (PR-153). Scores
+// and gates stay as they were.
 const rolesOf = (item: Raw) => {
   const essay = collected(item);
   const editorialSelection = selectEditorialCandidates([essay]).decisions;
-  const [{ primaryRole, pickRole }] = assignEditorialRoles({ candidates: [essay], editorialQualification: [evaluateEditorialQualification(essay)], editorialSelection, topicClassifications: [] }).roleAssignments;
-  return { category: essay.sourceCategory, rejection: editorialSelection[0].rejectionReason, primaryRole, pickRole };
+  const [{ primaryRole }] = assignEditorialRoles({ candidates: [essay], editorialQualification: [evaluateEditorialQualification(essay)], editorialSelection, topicClassifications: [] }).roleAssignments;
+  return { category: essay.sourceCategory, rejection: editorialSelection[0].rejectionReason, primaryRole };
 };
 const essay = { title: "Building design systems for an agentic future", snippet: "New episode.", url: "https://bradfrost.com/blog/post/agentic" };
 const known = rolesOf({ ...essay, source: "Brad Frost" });
 assert.equal(known.category, "Official");
-assert.equal(known.primaryRole, "Evidence");
-assert.notEqual(known.pickRole, "Evidence");
+assert.equal(known.primaryRole, "Teaching");
 assert.match(known.rejection, /./, "a declared category does not lift a selection check");
-assert.equal(rolesOf({ ...essay, source: "An unlisted blog" }).pickRole, "Evidence");
-assert.equal(rolesOf({ title: "Storybook 11.1 docgen", source: "Storybook Releases", url: "https://github.com/storybookjs/storybook/releases/tag/v11.1.0" }).pickRole, "Evidence");
+assert.equal(rolesOf({ ...essay, source: "An unlisted blog" }).primaryRole, "Evidence");
+assert.equal(rolesOf({ title: "Storybook 11.1 docgen", source: "Storybook Releases", url: "https://github.com/storybookjs/storybook/releases/tag/v11.1.0" }).primaryRole, "Evidence");
 
 // PR-97G: our own evidence label ("Storybook workflow anchor") is not article text.
 const wallpaper = collected({ title: "Storybook wallpaper pack", snippet: "Ten free backgrounds with the Storybook logo." });

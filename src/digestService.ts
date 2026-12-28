@@ -807,7 +807,7 @@ function qualifiesAsEditorsPick(
 
   const url = normalizeUrl(resource.url);
   const role = editorialRoles.roleAssignments.find((assignment) => normalizeUrl(assignment.url) === url);
-  if (role?.pickRole === "Evidence") return false;
+  if (role?.primaryRole === "Evidence") return false;
 
   const decision = decisionMap.get(url);
   if (decision?.mondayMorningChange === "nothing" && !decision.articleEvidence) return false;
