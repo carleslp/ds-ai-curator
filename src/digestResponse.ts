@@ -16,6 +16,7 @@
 // intended for both. A second list is exactly the shape of problem this PR
 // exists to remove.
 import { hasEditorialSections } from "./editorial.js";
+import { buildPlainText } from "./emailText.js";
 import { renderEmail } from "./emailTemplate.js";
 import { buildSubject, type DailyDigestResult } from "./digestService.js";
 import { buildRenderingPipelineTrace } from "./renderingPipelineTrace.js";
@@ -128,6 +129,8 @@ export function buildDailyDigestResponse(result: DailyDigestResult) {
   return {
     subject: buildSubject(digest.date),
     html: renderEmail(digest),
+    // Optional plain-text alternative for the mail's text part (PR-73).
+    text: buildPlainText(digest),
     digest,
     debug: buildDebugResponse(result)
   };

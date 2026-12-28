@@ -84,3 +84,17 @@ export function summarizeReleaseText(value: unknown, maxLength = 280): string {
   });
   return truncateText(relevant.slice(0, 3).join(" "), maxLength);
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// Feed dates arrive as RFC-822 / ISO strings. Readers get "22 Dec 2026" (UTC
+// date); blank or unparseable input yields "" so callers omit the date rather
+// than print "Invalid Date" or a raw timestamp.
+export function formatDisplayDate(value: unknown): string {
+  const raw = cleanText(String(value ?? ""));
+  if (!raw) return "";
+  const time = Date.parse(raw);
+  if (Number.isNaN(time)) return "";
+  const d = new Date(time);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}

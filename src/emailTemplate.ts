@@ -1,4 +1,7 @@
-import { cleanText, truncateText } from "./textUtils.js";
+import { buildPreheader } from "./emailText.js";
+import { cleanText, formatDisplayDate, truncateText } from "./textUtils.js";
+
+export { formatDisplayDate };
 import { machineryTermsIn } from "./editorialContracts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
 import type { LearningRecommendation } from "./learningRecommendation.js";
@@ -80,20 +83,6 @@ function escapeHtml(value: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
-}
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-// Feed dates arrive as RFC-822 / ISO strings. Readers get "22 Dec 2026" (UTC
-// date); blank or unparseable input yields "" so callers omit the date rather
-// than print "Invalid Date" or a raw timestamp.
-export function formatDisplayDate(value: unknown): string {
-  const raw = cleanText(String(value ?? ""));
-  if (!raw) return "";
-  const time = Date.parse(raw);
-  if (Number.isNaN(time)) return "";
-  const d = new Date(time);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
 function metaLine(type: string, date: string): string {
@@ -391,6 +380,14 @@ function renderNextWeekWatchlist(nextWeekWatchlist: string[]): string {
                       .join("")}`;
 }
 
+// Hidden inbox-preview text. The trailing entities stop mail clients pulling
+// body copy into the preview after the preheader ends.
+function renderPreheader(digest: Digest): string {
+  const text = buildPreheader(digest);
+  if (!text) return "";
+  return `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${COLOR_WHITE};opacity:0;">${escapeHtml(text)}${"&#847;&zwnj;&nbsp;".repeat(30)}</div>`;
+}
+
 export function renderEmail(digest: Digest): string {
   const resources = digest.resources.slice(0, 5);
 
@@ -450,6 +447,7 @@ export function renderEmail(digest: Digest): string {
   </style>
 </head>
 <body style="margin:0;padding:24px 16px;background:${COLOR_WHITE};${FONT_BODY}">
+  ${renderPreheader(digest)}
   <table width="100%" cellpadding="0" cellspacing="0" border="0">
     <tr>
       <td align="center">

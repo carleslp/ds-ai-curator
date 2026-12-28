@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { collectCandidatesWithDiagnostics } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
+import { buildPlainText, buildPreheader } from "./emailText.js";
 import { renderEmail, formatDisplayDate, COLOR_ACCENT_TEXT } from "./emailTemplate.js";
 
 const releaseHtml = `
@@ -181,3 +182,21 @@ assert.ok(contrastOnWhite("#F27F33") < 4.5, "Sanity: decorative accent is expect
 assert.doesNotMatch(htmlWithLearningRecommendation.replace(/background-color:#F27F33/g, "").replace(/<span style="color:#F27F33;">—<\/span>/g, ""), /color:#F27F33/i, "Orange #F27F33 must not be used as a text colour (decorative dash bullets excepted).");
 assert.doesNotMatch(html, /<a (?![^>]*display:block)[^>]*text-decoration:none/i, "Text links must be underlined (the block-level button is exempt).");
 console.log("Accessibility checks passed.");
+
+// PR-73: hidden preheader and plain-text alternative.
+const preDigest = withEditorialSections({
+  date: "28 December 2026",
+  trend_summary: "Teams are moving token review into the pipeline.",
+  resources: [],
+  theSignal:
+    "Design systems teams are turning token governance into an automated review step, and AI assistants are now part of that loop rather than a side experiment."
+} as never);
+const pre = buildPreheader(preDigest);
+assert.ok(pre.length >= 90 && pre.length <= 110, `Preheader length ${pre.length} outside 90-110.`);
+assert.ok(renderEmail(preDigest).includes(`display:none;max-height:0;overflow:hidden;mso-hide:all`), "Preheader div must be hidden.");
+assert.ok(renderEmail(preDigest).includes(pre), "Preheader text must be in the HTML.");
+assert.equal(buildPreheader({ theSignal: "", executiveBrief: "", supportingSignals: [], thisWeeksSignals: [] }), "");
+const plain = buildPlainText(preDigest);
+assert.match(plain, /THE SIGNAL\n/);
+assert.doesNotMatch(plain, /<[a-z]|&[a-z]+;|Invalid Date|undefined/i, "Plain text must be clean.");
+console.log("Preheader and plain-text checks passed.");
