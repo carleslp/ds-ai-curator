@@ -134,6 +134,13 @@ for (const phrase of singleArticleTrendPhrases) assert.ok(rules.includes(`"${phr
 assert.ok(rules.includes("One article is not a trend. When you return fewer than 3 distinct articles"), "Prompt should state the one-article rule.");
 assert.ok(rules.includes("Brad Frost describes"), "Prompt should show what to write instead.");
 
+// PR-158: the live watchlist item that guessed what a publisher would do.
+const watchlistRule = rules.split("\n").find((line) => line.includes("Never guess what one of them will publish or adopt next")) ?? "";
+const [, passes] = watchlistRule.match(/Fails: "Track whether Sidebar publishes .*" Passes: "(.*)"$/) ?? [];
+assert.ok(passes, "Prompt should show the live item that fails and one that passes.");
+const asWatchlist = validateSectionContracts({ date: "", trend_summary: "", theSignal: "", executiveBrief: "", editorsPick: null, supportingSignals: [], thisWeeksSignals: [], suggestedExperiment: "", teamDiscussionQuestions: [], resources: [], nextWeekWatchlist: [passes, passes] }, null).sectionContracts.watchlist;
+assert.ok(asWatchlist.machineryLeakPass && asWatchlist.ownershipPresencePass, "The example that passes must pass the contract.");
+
 // PR-156: one live Signal said "veinte websites".
 assert.match(sentPrompt, /Write every reader-facing field in English, .*Never change language inside a sentence\. Write numbers as English words or digits/);
 
