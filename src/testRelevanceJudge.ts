@@ -215,6 +215,12 @@ const KEY = "test-secret-key-123";
 const realFetch = globalThis.fetch;
 const realConsoleError = console.error;
 const realTimeout = process.env.GEMINI_TIMEOUT_MS;
+// These requests are counted exactly. A Groq key or a forced Gemini failure in
+// the developer's shell would send a failed chunk to Groq and change the count.
+const realGroqKey = process.env.GROQ_API_KEY;
+const realForceFail = process.env.FORCE_GEMINI_FAIL;
+delete process.env.GROQ_API_KEY;
+delete process.env.FORCE_GEMINI_FAIL;
 type Call = { url: string; init: RequestInit; prompt: string; ids: number[] };
 let calls: Call[] = [];
 let logged: string[] = [];
@@ -528,4 +534,6 @@ try {
   console.error = realConsoleError;
   if (realTimeout === undefined) delete process.env.GEMINI_TIMEOUT_MS;
   else process.env.GEMINI_TIMEOUT_MS = realTimeout;
+  if (realGroqKey !== undefined) process.env.GROQ_API_KEY = realGroqKey;
+  if (realForceFail !== undefined) process.env.FORCE_GEMINI_FAIL = realForceFail;
 }
