@@ -13,7 +13,7 @@ Limits set in code, not measurements:
 
 | Step | Limit |
 |---|---|
-| Article bodies (up to 15 items) | 12 s |
+| Article bodies (up to 30 items) | 12 s |
 | Relevance judge | 15 s |
 | Ranking, each configured provider | about 51 s with its one retry |
 

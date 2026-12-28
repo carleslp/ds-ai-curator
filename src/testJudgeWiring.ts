@@ -172,8 +172,8 @@ assert.ok(slow.debug.bodyFetch.durationMs < 2000);
 delete process.env.BODY_FETCH_BUDGET_MS;
 pageResponse = htmlPage;
 
-// At most 15 fetches; every candidate is returned, in order; a crash fails open.
-const many = Array.from({ length: 20 }, (_, n) => ({ url: `https://example.com/${n}` }) as CandidateResource);
+// At most 30 fetches; every candidate is returned, in order; a crash fails open.
+const many = Array.from({ length: 35 }, (_, n) => ({ url: `https://example.com/${n}` }) as CandidateResource);
 let requested: string[] = [];
 const loaded = await loadShortlistBodies(many, {
   fetchBodies: async (urls) => {
@@ -181,16 +181,16 @@ const loaded = await loadShortlistBodies(many, {
     return new Map(urls.map((url) => [url, { ok: true as const, url, finalUrl: url, status: 200, bodyCapped: false, text: "Body.", method: url.endsWith("/1") ? "og-description" as const : "article" as const, truncated: false }]));
   }
 });
-assert.equal(requested.length, 15);
+assert.equal(requested.length, 30);
 assert.deepEqual(loaded.shortlist.map(({ candidate }) => candidate), many);
 assert.equal(loaded.shortlist[0].articleBody, "Body.");
 assert.equal(loaded.shortlist[1].articleBody, undefined, "a meta description is not the article");
-assert.equal(loaded.shortlist[15].articleBody, undefined);
+assert.equal(loaded.shortlist[30].articleBody, undefined);
 logged.length = 0;
 const crashed = await loadShortlistBodies(many, { fetchBodies: async () => { throw new Error("boom"); } });
-assert.equal(crashed.shortlist.length, 20);
+assert.equal(crashed.shortlist.length, 35);
 assert.equal(crashed.telemetry.error, "boom");
-assert.equal(crashed.telemetry.failed, 15);
+assert.equal(crashed.telemetry.failed, 30);
 assert.ok(logged[0].includes("boom"));
 
 // --- Relevance judge modes (PR-89) ---

@@ -1,7 +1,11 @@
 import { fetchBodiesForShortlist } from "./articleBody.js";
 import type { CandidateResource } from "./collectCandidates.js";
 
-export const maxShortlistBodies = 15;
+// The whole shortlist (collection keeps at most 30). At 15, items ranked lower
+// were judged on their teaser, and dateless pages always rank lower.
+export const maxShortlistBodies = 30;
+// The limit of two requests per site still applies.
+const bodyFetchConcurrency = 8;
 export const defaultBodyFetchBudgetMs = 12000;
 
 // The body sits beside the candidate, never on it: the ranking prompt serialises
@@ -50,7 +54,10 @@ export async function loadShortlistBodies(
   const bodies = new Map<string, string>();
 
   try {
-    const results = await (options.fetchBodies ?? fetchBodiesForShortlist)(urls, { totalBudgetMs: bodyFetchBudgetMs() });
+    const results = await (options.fetchBodies ?? fetchBodiesForShortlist)(urls, {
+      totalBudgetMs: bodyFetchBudgetMs(),
+      concurrency: bodyFetchConcurrency
+    });
     for (const url of urls) {
       const result = results.get(url);
       // A meta description is a teaser like the snippet, not the article.
