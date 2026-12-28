@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fetchWithSingleRetry, rankAndSummarizeWithGemini } from "./rankAndSummarize.js";
+import { fetchWithSingleRetry, rankAndSummarizeWithGemini, redactApiKey } from "./rankAndSummarize.js";
 
 process.env.GEMINI_API_KEY = "test-secret-key-123";
 const realFetch = globalThis.fetch;
@@ -89,6 +89,32 @@ try {
     (error: Error) => /^Gemini request failed with HTTP 400: bad request$/.test(error.message)
   );
   assert.equal(calls.length, 1);
+
+  // PR-36: key only in the x-goog-api-key header, never in the URL.
+  stub(() => res(500, "boom"));
+  await assert.rejects(() => rankAndSummarizeWithGemini([]));
+  for (const call of calls) {
+    assert.ok(!call.url.includes("test-secret-key-123"), "key must not be in URL");
+    assert.ok(!/[?&]key=/.test(call.url), "no key= query param");
+    assert.equal((call.init.headers as Record<string, string>)["x-goog-api-key"], "test-secret-key-123");
+  }
+
+  // Provider echoing the key/URL in an error body is redacted in the thrown message.
+  stub(() => res(400, "bad url ...generateContent?key=test-secret-key-123&x=1 and test-secret-key-123"));
+  await assert.rejects(
+    () => rankAndSummarizeWithGemini([]),
+    (error: Error) => !error.message.includes("test-secret-key-123") && error.message.includes("[REDACTED]")
+  );
+
+  // Network errors that embed the URL/key are redacted too.
+  stub(() => {
+    throw new TypeError("connect failed https://h/x?key=test-secret-key-123");
+  });
+  await assert.rejects(
+    () => rankAndSummarizeWithGemini([]),
+    (error: Error) => !error.message.includes("test-secret-key-123") && error.message.includes("Gemini request failed")
+  );
+  assert.equal(redactApiKey("a?key=abc&b=1", "zzz"), "a?key=[REDACTED]&b=1");
 
   console.log("LLM HTTP tests passed.");
 } finally {

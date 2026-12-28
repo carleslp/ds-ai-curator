@@ -885,6 +885,18 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || (status >= 500 && status <= 599);
 }
 
+// PR-36: the Gemini key travels only in the x-goog-api-key header. Defensive
+// redaction for anything that ends up in an error message (provider error
+// bodies or fetch error text can echo URLs/keys, and digestService.ts logs and
+// surfaces error messages via providerFailures / /api/debug-digest).
+export function redactApiKey(text: string, apiKey?: string): string {
+  let out = text.replace(/([?&]key=)[^&\s"']+/gi, "$1[REDACTED]");
+  if (apiKey) {
+    out = out.split(apiKey).join("[REDACTED]");
+  }
+  return out;
+}
+
 export async function fetchWithSingleRetry(url: string, init: RequestInit): Promise<{ response: Response; retried: boolean }> {
   const attempt = () => fetch(url, { ...init, signal: AbortSignal.timeout(llmTimeoutMs()) });
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 501)));
@@ -912,11 +924,13 @@ export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]
     throw new Error("Missing GEMINI_API_KEY environment variable.");
   }
 
-  const { response, retried } = await fetchWithSingleRetry(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`,
+  let fetched: { response: Response; retried: boolean };
+  try {
+    fetched = await fetchWithSingleRetry(
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         contents: [{ parts: [{ text: buildPrompt(candidates) }] }],
         generationConfig: {
@@ -925,10 +939,16 @@ export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]
         }
       })
     }
-  );
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Gemini request failed before a response: ${redactApiKey(reason, apiKey)}`);
+  }
+  const { response, retried } = fetched;
 
   if (!response.ok) {
-    throw new Error(`Gemini request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${await response.text()}`);
+    const body = redactApiKey(await response.text(), apiKey);
+    throw new Error(`Gemini request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body}`);
   }
 
   const payload = await response.json();
