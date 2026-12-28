@@ -39,8 +39,10 @@ export const config = { maxDuration: 300 };
 | `GEMINI_API_KEY` | required by the judge | none |
 
 - `off`: no judge call and no body fetch.
-- `shadow`: verdicts are recorded and the issue does not change.
+- `shadow`: verdicts are recorded and do not change the issue.
 - `enforce`: rejected items are removed before selection. An item the judge kept after reading the fetched article no longer has to pass the checks that look for keywords in the teaser. It still has to pass the mission check. If every item is rejected, `/api/daily-digest` returns 503 and Make sends nothing.
+
+`shadow` and `enforce` also read the publication date from each fetched page when the source gave none. An item that turns out older than `CURATOR_MAX_AGE_DAYS` is dropped. With `off` no page is fetched, so undated items stay undated and can be old.
 
 A redeploy is needed for a changed value to take effect.
 
@@ -52,5 +54,5 @@ A redeploy is needed for a changed value to take effect.
 - `editorialSelection[].articleEvidence`: `true` when a judge verdict replaced the teaser checks for that item.
 - `judge.emptySelection`: present only when selection returned nothing although the judge had kept something. It lists those items, the one that can go out as the only item, and why the others cannot. In shadow mode it only reports.
 - `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
-- `pipelineCounts.staleDroppedCount`: dated items dropped for being older than `CURATOR_MAX_AGE_DAYS`. Items without a date are not affected.
+- `pipelineCounts.staleDroppedCount`: dated items dropped for being older than `CURATOR_MAX_AGE_DAYS`, including those dated from their own page (`datedFromPageCount` says how many were). Items with no date anywhere are not affected.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.

@@ -1,5 +1,5 @@
 import { fetchBodiesForShortlist } from "./articleBody.js";
-import type { CandidateResource } from "./collectCandidates.js";
+import { calculateRecencyScore, trustedPublishedTime, type CandidateResource } from "./collectCandidates.js";
 
 // The whole shortlist (collection keeps at most 30). At 15, items ranked lower
 // were judged on their teaser, and dateless pages always rank lower.
@@ -42,6 +42,15 @@ export function bodyFetchBudgetMs(): number {
 
 const refusedStatuses = new Set([401, 403, 429]);
 
+// Scraped cards carry no date. The article page usually does. A date the source
+// gave is never replaced.
+function withPageDate(candidate: CandidateResource, pageDate: string | undefined): CandidateResource {
+  if (!pageDate || trustedPublishedTime(candidate.published_date) !== undefined || trustedPublishedTime(pageDate) === undefined) {
+    return candidate;
+  }
+  return { ...candidate, published_date: pageDate, recencyScore: calculateRecencyScore(pageDate) };
+}
+
 // Returns every candidate, in order; only the first maxShortlistBodies are
 // fetched. Never throws: a missing body never removes a candidate.
 export async function loadShortlistBodies(
@@ -52,6 +61,7 @@ export async function loadShortlistBodies(
   const urls = [...new Set(candidates.slice(0, maxShortlistBodies).map(({ url }) => url))];
   const telemetry = { ...emptyBodyFetchTelemetry(), attempted: urls.length };
   const bodies = new Map<string, string>();
+  const pageDates = new Map<string, string>();
 
   try {
     const results = await (options.fetchBodies ?? fetchBodiesForShortlist)(urls, {
@@ -60,6 +70,7 @@ export async function loadShortlistBodies(
     });
     for (const url of urls) {
       const result = results.get(url);
+      if (result?.ok && result.publishedDate) pageDates.set(url, result.publishedDate);
       // A meta description is a teaser like the snippet, not the article.
       if (result?.ok && result.text && result.method !== "og-description") {
         bodies.set(url, result.text);
@@ -78,6 +89,7 @@ export async function loadShortlistBodies(
     }
   } catch (error) {
     bodies.clear();
+    pageDates.clear();
     telemetry.error = error instanceof Error ? error.message : String(error);
     Object.assign(telemetry, { ok: 0, blocked: 0, budgetSkipped: 0, failed: urls.length, failures: [] });
   }
@@ -90,7 +102,8 @@ export async function loadShortlistBodies(
     );
   }
   return {
-    shortlist: candidates.map((candidate) => {
+    shortlist: candidates.map((original) => {
+      const candidate = withPageDate(original, pageDates.get(original.url));
       const articleBody = bodies.get(candidate.url);
       return articleBody ? { candidate, articleBody } : { candidate };
     }),

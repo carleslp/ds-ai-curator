@@ -1,5 +1,6 @@
 import {
   collectCandidatesWithDiagnostics,
+  isRecentEnough,
   type CandidateResource,
   type DroppedCandidate,
   type PipelineCounts,
@@ -1220,7 +1221,20 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       const shortlisted = await loadShortlistBodies(candidatePool);
       bodyFetch = shortlisted.telemetry;
       console.log(`Step 3c: Article bodies fetched (${bodyFetch.ok}/${bodyFetch.attempted}, ${bodyFetch.durationMs} ms).`);
-      const { verdicts, telemetry } = await judgeCandidates(shortlisted.shortlist.map(toJudgeItem));
+      // Collection lets dateless items through its age window. Those whose page
+      // states a date face it here, before the judge and every later path.
+      const dated = new Map(shortlisted.shortlist.map(({ candidate }) => [candidate.url, candidate]));
+      const isStale = ({ url }: CandidateResource) => dated.has(url) && !isRecentEnough(dated.get(url)!, true);
+      const stale = candidatePool.filter(isStale);
+      const datedFromPageCount = candidatePool.filter(({ url, published_date }) => dated.get(url)!.published_date !== published_date).length;
+      recentCandidatePool = recentCandidatePool.filter((candidate) => !isStale(candidate)).map((candidate) => dated.get(candidate.url) ?? candidate);
+      candidatePool = candidatePool.filter((candidate) => !isStale(candidate)).map((candidate) => dated.get(candidate.url)!);
+      pipelineCounts = { ...pipelineCounts, datedFromPageCount, staleDroppedCount: (pipelineCounts.staleDroppedCount ?? 0) + stale.length };
+      if (stale.length > 0) {
+        console.log(`Too old by the date on their page, dropped: ${stale.map(({ title, url }) => `${title} (${dated.get(url)!.published_date})`).join("; ")}`);
+      }
+      const fresh = shortlisted.shortlist.filter(({ candidate }) => !isStale(candidate));
+      const { verdicts, telemetry } = await judgeCandidates(fresh.map(toJudgeItem));
       if (judgeMode === "enforce") {
         const kept = applyJudgeVerdicts(candidatePool, verdicts);
         const removed = candidatePool.filter((candidate) => !kept.includes(candidate));

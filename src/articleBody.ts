@@ -27,6 +27,8 @@ export interface ExtractedArticle {
   title?: string;
   method: ExtractMethod;
   truncated: boolean;
+  /** YYYY-MM-DD, when the page states when it was first published. */
+  publishedDate?: string;
   /** Only with method 'blocked': which kind of wall was detected. */
   blockedReason?: "js-required" | "bot-wall" | "paywall";
 }
@@ -470,9 +472,10 @@ function collectMeta(root: ElementNode): Record<string, string> {
 
 const ARTICLE_TYPE = /(Article|BlogPosting|Report|NewsArticle|TechArticle|ScholarlyArticle)/;
 
-function collectJsonLd(root: ElementNode): { body?: string; headline?: string } {
+function collectJsonLd(root: ElementNode): { body?: string; headline?: string; dates: string[] } {
   let body: string | undefined;
   let headline: string | undefined;
+  const dates: string[] = [];
   const scripts = findAll(root, (el) => el.tag === "script" && /ld\+json/i.test(el.attrs.type ?? ""));
   const visit = (value: unknown, depth: number) => {
     if (depth > 6 || value === null || typeof value !== "object") return;
@@ -483,6 +486,7 @@ function collectJsonLd(root: ElementNode): { body?: string; headline?: string } 
     if (ARTICLE_TYPE.test(typeText)) {
       if (typeof obj.articleBody === "string" && (!body || obj.articleBody.length > body.length)) body = obj.articleBody;
       if (!headline && typeof obj.headline === "string") headline = obj.headline;
+      if (typeof obj.datePublished === "string") dates.push(obj.datePublished);
     }
     for (const v of Object.values(obj)) visit(v, depth + 1);
   };
@@ -494,7 +498,55 @@ function collectJsonLd(root: ElementNode): { body?: string; headline?: string } 
       /* malformed JSON-LD is common; ignore it */
     }
   }
-  return { body, headline };
+  return { body, headline, dates };
+}
+
+// Only a full, plausible day counts: "2026-03" would invent one, "PT5M" is a
+// duration, and some templates print 1970-01-01 for "unknown".
+function publishedDay(value: string | undefined): string | undefined {
+  const text = collapse(value ?? "");
+  const isoDay = /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0];
+  if (!isoDay && !/\b\d{1,2}\b.*\b20\d\d\b/.test(text)) return undefined;
+  const time = Date.parse(isoDay ?? text);
+  if (Number.isNaN(time)) return undefined;
+  const day = new Date(time).toISOString().slice(0, 10);
+  return day >= "2000-01-01" && (!isoDay || day === isoDay) ? day : undefined;
+}
+
+/** The one day all values agree on. Several different days are ambiguous. */
+function agreedDay(values: (string | undefined)[]): string | undefined {
+  const days = new Set(values.map(publishedDay).filter(Boolean));
+  return days.size === 1 ? [...days][0] : undefined;
+}
+
+// <time> elements of the article itself: not those in menus, related-post cards
+// or comments, which carry other dates.
+function articleTimes(root: ElementNode): ElementNode[] {
+  const hasHeading = (el: ElementNode) => hasDescendant(el, (d) => d.tag === "h1");
+  const scope =
+    findFirst(root, (el) => el.tag === "article" && hasHeading(el)) ?? findFirst(root, (el) => el.tag === "main" && hasHeading(el)) ?? root;
+  const times: ElementNode[] = [];
+  const visit = (el: ElementNode): void => {
+    for (const child of el.children) {
+      if (child.kind !== "el" || ["nav", "aside", "footer"].includes(child.tag)) continue;
+      if (child.tag === "article" && scope !== root && !hasHeading(child)) continue;
+      if (child.tag === "time" && child.attrs.datetime) times.push(child);
+      visit(child);
+    }
+  };
+  visit(scope);
+  return times;
+}
+
+function publishedDateOf(root: ElementNode, meta: Record<string, string>, ldDates: string[]): string | undefined {
+  for (const key of ["article:published_time", "og:article:published_time", "og:published_time", "datepublished"]) {
+    const day = publishedDay(meta[key]);
+    if (day) return day;
+  }
+  const times = articleTimes(root);
+  const marked = times.filter((el) => /datePublished/i.test(el.attrs.itemprop ?? "") || "pubdate" in el.attrs);
+  const daysOf = (elements: ElementNode[]) => agreedDay(elements.map((el) => el.attrs.datetime));
+  return agreedDay(ldDates) ?? daysOf(marked) ?? daysOf(times);
 }
 
 function jsonLdBodyToText(body: string): string {
@@ -681,6 +733,18 @@ function extractInner(html: string, url: string): ExtractedArticle {
   const root = parseHtml(source);
   const meta = collectMeta(root);
   const ld = collectJsonLd(root);
+  // A paywalled page still says when it was published.
+  const publishedDate = publishedDateOf(root, meta, ld.dates);
+  return { ...extractBody(root, source, url, meta, ld), ...(publishedDate ? { publishedDate } : {}) };
+}
+
+function extractBody(
+  root: ElementNode,
+  source: string,
+  url: string,
+  meta: Record<string, string>,
+  ld: ReturnType<typeof collectJsonLd>
+): ExtractedArticle {
   const titleEl = findFirst(root, (el) => el.tag === "title");
   const rawTitle = titleEl ? plainText(titleEl) : "";
   const visible = visibleText(root);

@@ -64,8 +64,11 @@ export type PipelineCounts = {
   // future. They are treated as dateless; whether they pass is a flag.
   datelessCount?: number;
   datelessDroppedCount?: number;
-  // Dated items older than the age window (CURATOR_MAX_AGE_DAYS).
+  // Dated items older than the age window (CURATOR_MAX_AGE_DAYS), including the
+  // ones whose date was found only on the article page.
   staleDroppedCount?: number;
+  // Dateless items that got their date from the article page.
+  datedFromPageCount?: number;
   // Ranked candidates removed by the per-source-family cap, before the global cap.
   familyCappedCount?: number;
 };

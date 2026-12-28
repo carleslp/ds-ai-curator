@@ -415,6 +415,32 @@ async function main(): Promise<void> {
     assert.equal((await fetchBodiesForShortlist([])).size, 0);
   }
 
+  // PR-118: the publication date a page states about itself.
+  {
+    const dateOf = (body: string, head = "") => extractArticleText(page(body, head), "https://a.example/post").publishedDate;
+    const prose = `<h1>Tokens that travel</h1>${paras(4)}`;
+    const post = `<article>${prose}</article>`;
+    const ld = (value: unknown) => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+    const time = (datetime: string, attrs = "") => `<time datetime="${datetime}" ${attrs}>x</time>`;
+    const meta = (key: string, value: string) => `<meta property="${key}" content="${value}">`;
+
+    assert.equal(dateOf(post, meta("article:published_time", "2026-03-06T23:30:00-08:00")), "2026-03-06", "the day as the site wrote it");
+    assert.equal(dateOf(post, meta("og:published_time", "2026-03-06")), "2026-03-06");
+    assert.equal(dateOf(post, `<meta itemprop="datePublished" content="2026-03-06">`), "2026-03-06");
+    assert.equal(dateOf(post, meta("article:modified_time", "2026-12-20")), undefined, "an update is not a publication");
+    assert.equal(dateOf(post, ld({ "@graph": [{ "@type": "WebPage", datePublished: "2020-01-01" }, { "@type": "BlogPosting", datePublished: "2026-03-06T10:00:00Z" }] })), "2026-03-06");
+    assert.equal(dateOf(`<article>${time("2026-03-06T10:00:00Z")}${prose}</article>`), "2026-03-06");
+    assert.equal(dateOf(`<article>${time("2026-03-06", 'itemprop="datePublished"')}${time("2026-12-20")}${prose}</article>`), "2026-03-06");
+    // Dates of other articles, or several dates, do not date this one.
+    assert.equal(dateOf(`${post}<aside>${time("2020-01-01")}</aside><article><h3>Related</h3>${time("2020-02-02")}</article>`), undefined);
+    assert.equal(dateOf(`<article>${time("2026-03-06")}${time("2026-12-20")}${prose}</article>`), undefined);
+    // Not a day, or a placeholder.
+    for (const bad of ["2026-03", "PT5M", "1970-01-01", "2026-02-31", "soon", ""]) {
+      assert.equal(dateOf(post, meta("article:published_time", bad)), undefined, bad);
+    }
+    assert.equal(dateOf(post), undefined);
+  }
+
   console.log("Article body extractor and fetcher test passed.");
 }
 

@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import type { DailyDigestResult } from "./digestService.js";
+import { buildDebugResponse } from "./digestResponse.js";
+import { renderEmail } from "./emailTemplate.js";
+import { loadLiveRejections } from "./liveRejections.js";
+import { curatedSources } from "./sources.js";
+
+// The live run of 2026-12-28, which showed one nine-month-old article and no
+// Editor's Pick. The real pipeline runs with only the network mocked. Titles and
+// teasers come from the live fixture; page text, dates and verdicts are invented.
+const live = (id: string) => {
+  const { title, source, url, snippet } = loadLiveRejections().find((item) => item.id === id)!;
+  return { title, source, url, snippet };
+};
+const checks = live("live-01"); // no AI in the title or teaser
+const styleDictionary = live("live-11");
+const bradFrost = live("live-15");
+const sparkbox = live("live-22");
+const github = live("live-24");
+const sidebar = live("live-25");
+const articles = [checks, styleDictionary, bradFrost, sparkbox, github, sidebar];
+const cards = [github, bradFrost, sparkbox, sidebar];
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
+const DS_QUOTE = "Every design system component publishes a contract that names its variants";
+const AI_QUOTE = "an agent reads that contract over MCP before it writes any code";
+let githubAge = 297;
+const page = (url: string) =>
+  `<html><head>${url === github.url ? `<meta property="article:published_time" content="${daysAgo(githubAge)}">` : ""}</head><body><article><h1>Post</h1>${`<p>${DS_QUOTE}, and ${AI_QUOTE} for the page.</p>`.repeat(6)}</article></body></html>`;
+
+process.env.VERCEL = "1"; // in-memory thesis ledger
+process.env.GEMINI_API_KEY = "test-key";
+process.env.THESIS_ENGINE = "true";
+process.env.RELEVANCE_JUDGE = "enforce";
+for (const name of ["OPENAI_API_KEY", "CURATOR_MAX_AGE_DAYS", "CURATOR_ALLOW_DATELESS"]) delete process.env[name];
+
+let judgePrompts: string[] = [];
+let rankPrompts: string[] = [];
+let omitted: string[] = [];
+let theSignal = "Component contracts now decide whether agents reuse a system. Teams that write them down review less.";
+
+type Ranked = { title: string; source: string; url: string };
+const sent = (): Ranked[] => rankPrompts.flatMap((prompt) => JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + 12)));
+
+const verdictsFor = (prompt: string) =>
+  [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>$/gm)].map(([, id]) => ({
+    id: Number(id), dsQuote: DS_QUOTE, aiQuote: AI_QUOTE, dsSubstance: 4, aiOrPracticeSubstance: 4, specificity: 4, audienceFit: 4, reason: "JUDGE-REASON", verdict: "keep"
+  }));
+const issueFor = (candidates: Ranked[]) => ({
+  date: "", trend_summary: "Contracts replace prose.", theSignal,
+  supportingSignals: ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."],
+  nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."],
+  needsMoreSources: false,
+  resources: candidates.filter(({ title }) => !omitted.includes(title)).map(({ title, source, url }) => ({
+    title, source, url, type: "Article", published_date: "2026-03-06",
+    summary: `What ${source} found about AI agents.`,
+    design_system_angle: "Design system documentation consumed by AI agents.",
+    why_it_matters_to_our_team: `Moves the choices ${source} describes out of reviewer heads.`,
+    why_selected: "Clear practice.", expected_impact_on_workflow: "Reviewers check contracts first.",
+    who_should_read: "Designer", estimated_reading_time: "6 min", ignore_risk: `Agents keep guessing about ${source}.`,
+    impact_score: 4, affected_workflow_areas: ["Figma"], directDesignSystemEvidence: "design system and AI agents",
+    relevance_score: 5, worth_your_time_score: 5
+  }))
+});
+
+const sourceByUrl = new Map(curatedSources.map((source) => [source.url, source]));
+globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
+  const url = String(input);
+  if (url.includes("generativelanguage")) {
+    const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+    const judging = prompt.startsWith("You are a strict relevance judge");
+    (judging ? judgePrompts : rankPrompts).push(prompt);
+    const text = JSON.stringify(judging ? verdictsFor(prompt) : issueFor(sent()));
+    return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+  }
+  if (articles.some((article) => article.url === url)) return new Response(page(url), { headers: { "content-type": "text/html" } });
+  const source = sourceByUrl.get(url);
+  const items = articles.filter((article) => article.source === source?.name);
+  if (items.length === 0) return new Response("", { status: 404 });
+  return new Response(
+    source!.kind === "html"
+      ? items.map((item) => `<article><a href="${item.url}"><h3>${item.title}</h3></a><p>${item.snippet}</p></article>`).join("")
+      : `<rss>${items.map((item) => `<item><title>${item.title.replace(/&/g, "&amp;")}</title><link>${item.url}</link><pubDate>${daysAgo(5)}</pubDate><description>${item.snippet}</description></item>`).join("")}</rss>`
+  );
+}) as typeof fetch;
+
+const report = console.log;
+console.log = console.warn = console.error = () => undefined;
+
+let runs = 0;
+async function run() {
+  judgePrompts = [];
+  rankPrompts = [];
+  // A fresh copy each time: the module remembers what earlier runs published.
+  const service = `./digestService.js?run=${(runs += 1)}`;
+  const result: DailyDigestResult = await (await import(service)).getDailyDigest();
+  const html = renderEmail(result.digest);
+  return {
+    result,
+    html,
+    debug: buildDebugResponse(result),
+    pick: result.digest.editorsPick?.source ?? null,
+    others: result.digest.resources.map(({ source }) => source)
+  };
+}
+const outcome = ({ pick, others }: { pick: string | null; others: string[] }) =>
+  `${others.length + (pick ? 1 : 0)} article(s): ${[...(pick ? [`${pick} (Pick)`] : []), ...others].join(", ")}`;
+
+// --- Dates from the article page (PR-118) ---
+
+const issue = await run();
+assert.equal(issue.result.mode, "liveGemini");
+assert.ok(!issue.html.includes(github.url), "an article its own page dates nine months ago stays out");
+assert.ok(!judgePrompts.join().includes(github.title), "and costs no judge call");
+assert.ok(!JSON.stringify(issue.result.learningRecommendation).includes(github.url), "nor does it return as Recommended Reading");
+assert.equal(issue.debug.pipelineCounts.staleDroppedCount, 1);
+assert.equal(issue.debug.pipelineCounts.datedFromPageCount, 1);
+
+// A recent one stays, and its card shows the date from its page.
+githubAge = 5;
+const recent = await run();
+assert.ok(recent.html.includes(github.url));
+assert.equal(recent.debug.pipelineCounts.staleDroppedCount, 0);
+const githubCard = [recent.result.digest.editorsPick, ...recent.result.digest.resources].find((card) => card?.url === github.url);
+assert.equal(githubCard?.published_date, daysAgo(5).slice(0, 10));
+
+report(`2026-12-28 as it was: ${outcome(issue)}`);
+report(`With the GitHub article five days old: ${outcome(recent)}`);
+report("Issue depth test passed.");
