@@ -359,7 +359,7 @@ function extractArticleBody(html: string): string {
   return text.slice(0, 20000);
 }
 
-async function defaultArticleBodyFetcher(url: string): Promise<string | null> {
+export async function defaultArticleBodyFetcher(url: string): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), articleFetchTimeoutMs);
   try {

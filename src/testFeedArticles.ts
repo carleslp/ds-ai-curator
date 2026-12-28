@@ -166,7 +166,7 @@ async function run() {
   const service = `./digestService.js?run=${(runs += 1)}`;
   const result: DailyDigestResult = await (await import(service)).getDailyDigest();
   assert.equal(result.mode, "liveGemini");
-  return { result, html: renderEmail(result.digest) };
+  return { result, html: renderEmail(result.digest), requests: pageRequests };
 }
 type Run = Awaited<ReturnType<typeof run>>;
 const decisionOn = ({ result }: Run, { url }: Article) => result.editorialSelection.find((item) => item.url === url)!;
@@ -225,5 +225,18 @@ assert.doesNotMatch(teachingRejection(issue, checks), /role is Evidence/);
 teaserFeeds = [reaching.source];
 assert.match(teachingRejection(await run(), reaching), /did not back it with a verified quote/);
 teaserFeeds = [];
+
+// --- Recommended Reading reads the text the judge read (PR-155) ---
+
+assert.doesNotMatch(teachingRejection(issue, checks), /could not be fetched/);
+const { recommendedReading } = issue.result.learningRecommendation;
+assert.equal(recommendedReading?.title, checks.title, "was: no Recommended Reading in any live run");
+assert.ok(recommendedReading.whyRecommended.includes("case study across 10 product areas and 40+ component sets"), "written from the article");
+assert.ok(issue.html.includes(checks.url));
+assert.equal(new Set(issue.requests).size, issue.requests.length, "no page is fetched twice");
+// A rejected article does not come back this way.
+rejected = [checks.title];
+assert.ok(!(await run()).html.includes(checks.url));
+rejected = [];
 
 report("Feed articles test passed.");

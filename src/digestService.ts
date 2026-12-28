@@ -67,6 +67,7 @@ import {
   type NarrativeExtraction
 } from "./narrativeExtraction.js";
 import {
+  defaultArticleBodyFetcher,
   emptyLearningRecommendation,
   selectLearningRecommendation,
   type LearningRecommendation,
@@ -1230,6 +1231,8 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
   let judgeRemoved = new Set<string>();
   // Items the judge kept after reading the article. Empty unless it is enforced.
   let articleEvidence = new Set<string>();
+  // The article text the judge was given, by URL. Empty unless it is enforced.
+  let articleBodies = new Map<string, string>();
   const synthesisDebug = (
     degraded: boolean,
     degradedReason = "",
@@ -1309,13 +1312,15 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         console.log(`Too old by the date on their page, dropped: ${stale.map(({ title, url }) => `${title} (${dated.get(url)!.published_date})`).join("; ")}`);
       }
       const fresh = shortlisted.shortlist.filter(({ candidate }) => !isStale(candidate));
-      const { verdicts, telemetry } = await judgeCandidates(fresh.map(toJudgeItem));
+      const judgeItems = fresh.map(toJudgeItem);
+      const { verdicts, telemetry } = await judgeCandidates(judgeItems);
       if (judgeMode === "enforce") {
         const kept = applyJudgeVerdicts(candidatePool, verdicts);
         const removed = candidatePool.filter((candidate) => !kept.includes(candidate));
         judgeRemoved = new Set(removed.map(({ url }) => normalizeUrl(url)));
         candidatePool = kept;
         articleEvidence = articleEvidenceUrls(verdicts);
+        articleBodies = new Map(judgeItems.flatMap(({ url, body, bodyIsArticle }) => (body && bodyIsArticle ? [[url, body] as const] : [])));
       }
       judge = { mode: judgeMode, status: telemetry.status, removedUrls: [...judgeRemoved], verdicts, telemetry };
       console.log(
@@ -1401,7 +1406,12 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         // Every item has a verdict, even if some lack a second vote ("partial").
         ...(judgeMode === "enforce" && judge.telemetry?.itemsUnjudged === 0 && judge.status !== "skipped" ? { verifiedUrls: teachingEvidenceUrls(judge.verdicts) } : {})
       },
-      recommendedReadingBodyFetchDisabled() ? { fetchArticleBody: async () => null } : {}
+      {
+        // A second request can fail where the first did not, and Medium refuses
+        // every one, so the text the judge read is used when there is one.
+        fetchArticleBody: async (url) =>
+          articleBodies.get(url) ?? (recommendedReadingBodyFetchDisabled() ? null : defaultArticleBodyFetcher(url))
+      }
     );
     console.log(
       `Step 5: Editorial selection completed (${selectionResult.selectedCandidates.length} selected, ${selectionResult.qualifyingCandidateCount} qualified).`
