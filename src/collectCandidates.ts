@@ -792,11 +792,54 @@ const navChromeLabels = new Set([
   "reference",
   "examples",
   "faq",
-  "help"
+  "help",
+  // Button and link labels.
+  "session details",
+  "event details",
+  "view details",
+  "more details",
+  "details",
+  "more info",
+  "more information",
+  "read more",
+  "read article",
+  "read the article",
+  "continue reading",
+  "learn more",
+  "find out more",
+  "see more",
+  "show more",
+  "load more",
+  "see all",
+  "view all",
+  "view more",
+  "click here",
+  "watch now",
+  "watch video",
+  "subscribe",
+  "subscribe now",
+  "log in",
+  "login",
+  "register",
+  "register now",
+  "buy now",
+  "buy tickets",
+  "get tickets",
+  "get your ticket",
+  "get your ticket now",
+  "add to cart",
+  "checkout",
+  "agenda",
+  "schedule",
+  "speakers",
+  "sessions",
+  "contact us",
+  "about us"
 ]);
 
 function normalizeForChromeCheck(title: string): string {
-  return title.toLowerCase().replace(/\s+/g, " ").trim();
+  // "Read more →" and "Learn more." are the same labels.
+  return title.toLowerCase().replace(/\s+/g, " ").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
 
 export function scrapingArtifactReason(title: string): string {
@@ -823,6 +866,44 @@ export function scrapingArtifactReason(title: string): string {
   }
 
   return "";
+}
+
+// Whole path segments of pages that sell, list or announce something.
+const transactionPage = /\/(checkout|cart|buy|log-?in|sign-?in|sign-?up)(\/|$)/;
+const nonArticlePage = /\/(products?|pricing|tickets?|events?|sessions?|agenda|schedule|speakers?)(\/|$)/;
+// Under one of these the same word is a topic: /blog/product/how-we-ship.
+const articleSection = /\/(blog|articles?|posts?|news|stories|changelog|newsletter)\//;
+// A listing ends at the tag, or at a page number. /category/design/a-post does not.
+const listingPage = /\/(tags?|category|categories)(\/[^/]+)?(\/page\/\d+)?$/;
+
+// Pages that are never an article, judged by the URL alone.
+export function nonArticleUrlReason(url: string): string {
+  let host: string;
+  let path: string;
+  try {
+    const parsed = new URL(url);
+    host = parsed.hostname.toLowerCase();
+    path = parsed.pathname.toLowerCase().replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+
+  const transaction = path.match(transactionPage);
+  if (transaction) return `URL is a "${transaction[1]}" page, not an article.`;
+
+  const page = path.match(nonArticlePage);
+  const inArticleSection = host.startsWith("blog.") || articleSection.test(path.slice(0, (page?.index ?? 0) + 1));
+  if (page && !inArticleSection) return `URL is a "${page[1]}" page, not an article.`;
+
+  // GitHub release notes live at /releases/tag/v1.2.3.
+  const listing = path.match(listingPage);
+  if (listing && !path.includes("/releases/tag/")) return `URL is a "${listing[1]}" listing, not an article.`;
+
+  return "";
+}
+
+function artifactReason({ title, url }: Pick<CandidateResource, "title" | "url">): string {
+  return scrapingArtifactReason(title) || nonArticleUrlReason(url);
 }
 
 function isProbablyEnglish(candidate: Pick<CandidateResource, "title" | "snippet">): boolean {
@@ -922,7 +1003,7 @@ export function finalizeCandidates(
 
   const droppedArtifacts: DroppedCandidate[] = [];
   const plausibleCandidates = deduped.filter((candidate) => {
-    const reason = scrapingArtifactReason(candidate.title);
+    const reason = artifactReason(candidate);
     if (!reason) {
       return true;
     }
@@ -975,7 +1056,7 @@ export function summarizeSourceResult(
   const seen = new Set<string>();
   const valid = items.filter((item) => {
     const key = item.url.replace(/[#?].*$/, "").replace(/\/$/, "");
-    if (scrapingArtifactReason(item.title) || seen.has(key)) {
+    if (artifactReason(item) || seen.has(key)) {
       return false;
     }
     seen.add(key);

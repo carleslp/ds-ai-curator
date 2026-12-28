@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calculateRecencyScore, capPerSourceFamily, sourceFamily, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml, dateFromUrl } from "./collectCandidates.js";
+import { nonArticleUrlReason, calculateRecencyScore, capPerSourceFamily, sourceFamily, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml, dateFromUrl } from "./collectCandidates.js";
 
 const htmlSource = { name: "Example Blog", url: "https://blog.example.com/", kind: "html", tier: "tier1", sourceScore: 4 } as never;
 
@@ -290,5 +290,41 @@ assert.equal(sourceFamily("Medium Figma"), sourceFamily("Medium Design Tokens"))
 assert.notEqual(sourceFamily("Vercel"), sourceFamily("Vercel AI SDK"));
 const arxiv = [1, 2, 3].flatMap((q) => [1, 2, 3, 4, 5].map((n) => ({ source: `arXiv q${q}`, n })));
 assert.equal(capPerSourceFamily(arxiv).length, 4, "Fourteen arXiv queries share one allowance of 4.");
+
+// PR-129: the 2026-12-28 issue recommended a conference agenda page titled
+// "Session details", and a checkout page got as far as the judge.
+const eventPage = `<main>
+<div><a href="/agenda/ai-and-the-art-of-being-particular-openai">Session details</a></div>
+<div><a href="https://intodesignsystems.lemonsqueezy.com/checkout/buy/0a1b">Get the conference recordings</a></div>
+<div><a href="/writing/agents-need-contracts">Agents need component contracts</a></div>
+</main>`;
+const eventItems = parseHtmlItems(eventPage, { name: "Into Design Systems", url: "https://intodesignsystems.com/", kind: "html", tier: 2, sourceScore: 4 } as never);
+assert.equal(eventItems.length, 3);
+const eventOut = finalizeCandidates(eventItems, { allowDateless: true });
+assert.deepEqual(eventOut.candidates.map(({ title }) => title), ["Agents need component contracts"]);
+assert.deepEqual(eventOut.droppedArtifacts.map(({ title }) => title), ["Session details", "Get the conference recordings"]);
+assert.match(eventOut.droppedArtifacts[1].reason, /"checkout" page/);
+assert.equal(summarizeSourceResult(htmlSrc, eventItems).validItems, 1, "source health counts them the same way");
+
+for (const title of ["Session details", "SESSION DETAILS", "Read more →", "Home", "Menu", "Learn more", "Sign up", "Subscribe"]) {
+  assert.notEqual(scrapingArtifactReason(title), "", title);
+}
+for (const title of ["Session details that changed our design system", "Learn more by deleting components", "Subscribe to your own design tokens"]) {
+  assert.equal(scrapingArtifactReason(title), "", title);
+}
+for (const path of ["agenda/a-talk", "schedule", "speakers/jo", "sessions/a-talk", "session/12", "events/config-2027", "tickets", "cart", "product/kit", "products/kit", "pricing/", "login?next=/a", "tag/figma", "category/design/page/4", "blog/category/ux"]) {
+  assert.notEqual(nonArticleUrlReason(`https://example.com/${path}`), "", path);
+}
+for (const url of [
+  "https://github.com/storybookjs/storybook/releases/tag/v11.1.0",
+  "https://cursor.com/changelog/pricing",
+  "https://example.com/blog/product/how-we-ship",
+  "https://blog.example.com/products/a-year-of-tokens",
+  "https://example.com/category/design/why-tokens-drift",
+  "https://example.com/writing/the-agenda-for-design-systems",
+  "https://bradfrost.com/blog/post/making-better-products-with-design-systems/"
+]) {
+  assert.equal(nonArticleUrlReason(url), "", url);
+}
 
 console.log("Collect candidates test passed.");
