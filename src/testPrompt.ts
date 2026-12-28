@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { bannedTerms, futureLookingWords, maxSignalSentences } from "./editorialContracts.js";
-import { buildPrompt } from "./rankAndSummarize.js";
+import type { CandidateResource } from "./collectCandidates.js";
+import {
+  bannedTerms,
+  futureLookingWords,
+  maxSignalSentences,
+  spelledOutAi,
+  unsupportedIntensifiers,
+  validateSectionContracts
+} from "./editorialContracts.js";
+import { buildPrompt, rankAndSummarizeWithGemini } from "./rankAndSummarize.js";
 
 // PR-40: the model must be told what the section contracts reject. The prompt
 // has to carry every banned term and limit in one rules block, not merely
@@ -20,5 +28,131 @@ for (const word of futureLookingWords) {
 assert.equal(maxSignalSentences, 2);
 assert.ok(block.includes(`theSignal: at most ${maxSignalSentences} sentences`), "Prompt should state the Signal sentence limit.");
 assert.ok(!/undefined|\[object/.test(block));
+
+// PR-76: the prompt that is actually sent to Gemini carries each PR-74 rule and
+// names the resources in the input. The response is mocked, so this proves what
+// the model is told, not that it complies.
+function candidate(title: string, source: string, url: string): CandidateResource {
+  return {
+    title,
+    url,
+    source,
+    published_date: "2026-12-21",
+    snippet: "A design system article.",
+    cleanSummary: "A design system article.",
+    rawText: "A design system article.",
+    sourceTier: 1,
+    sourceScore: 5,
+    relevanceScore: 5,
+    recencyScore: 5,
+    technicalDepthScore: 4,
+    practicalityScore: 4,
+    noveltyScore: 4,
+    worthYourTimeScore: 5,
+    readerValue: 15,
+    learningValue: 15,
+    sourceCategory: "Practical",
+    rankingExplanation: "",
+    directDesignSystemEvidence: "Connects design tokens to AI agents."
+  };
+}
+
+const fixtures = [
+  candidate('Tokens that "explain" themselves', "Example Collective", "https://example.com/tokens"),
+  candidate("Component manifests for agents", "Example Foundry", "https://example.com/manifests")
+];
+const mockedDigest = {
+  date: "2026-12-28",
+  trend_summary: "Component metadata is becoming review material.",
+  theSignal: "Variant rules belong in metadata, as Component manifests for agents argues from one library.",
+  supportingSignals: [
+    "Example Foundry moves variant rules into a manifest.",
+    "Example Collective puts intent in token descriptions.",
+    "Component manifests for agents leaves deprecation to reviewers."
+  ],
+  nextWeekWatchlist: [
+    "Example Foundry publishes its manifest format, or confirms it stays internal.",
+    "Look for Example Collective to post token lint results."
+  ],
+  needsMoreSources: true,
+  resources: [
+    {
+      title: fixtures[1].title,
+      source: fixtures[1].source,
+      url: fixtures[1].url,
+      type: "Article",
+      published_date: "2026-12-21",
+      summary: "One library moved its variant rules into a manifest that agents read.",
+      design_system_angle: "Component metadata in Storybook.",
+      why_it_matters_to_our_team: "Variant rules can be reviewed before code is generated.",
+      why_selected: "It shows one library doing the work.",
+      expected_impact_on_workflow: "Reviewers check the manifest first.",
+      who_should_read: "Designer / DesignOps",
+      estimated_reading_time: "6 min",
+      ignore_risk: "Variant rules stay unwritten.",
+      impact_score: 4,
+      affected_workflow_areas: ["Storybook"],
+      directDesignSystemEvidence: "Connects a component library to AI agents.",
+      relevance_score: 5,
+      worth_your_time_score: 5
+    }
+  ]
+};
+
+const realFetch = globalThis.fetch;
+const realKey = process.env.GEMINI_API_KEY;
+let sentPrompt = "";
+process.env.GEMINI_API_KEY = "test-key";
+globalThis.fetch = (async (_url: unknown, init: RequestInit = {}) => {
+  sentPrompt = JSON.parse(String(init.body)).contents[0].parts[0].text;
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(mockedDigest) }] } }] }));
+}) as typeof fetch;
+try {
+  const { digest } = await rankAndSummarizeWithGemini(fixtures);
+  assert.equal(digest.theSignal, mockedDigest.theSignal);
+  const { theSignal, supportingSignals, watchlist } = validateSectionContracts(digest, null).sectionContracts;
+  for (const section of [theSignal, supportingSignals, watchlist]) {
+    assert.ok(section.machineryLeakPass && section.ownershipPresencePass, "Copy that follows the new rules must still pass the contracts.");
+  }
+} finally {
+  globalThis.fetch = realFetch;
+  if (realKey === undefined) delete process.env.GEMINI_API_KEY;
+  else process.env.GEMINI_API_KEY = realKey;
+}
+
+assert.equal(sentPrompt, buildPrompt(fixtures), "Gemini should receive the prompt buildPrompt() returns.");
+const rulesStart = sentPrompt.indexOf("Specificity rules");
+assert.ok(rulesStart >= 0, "Prompt should contain the specificity rules.");
+const rules = sentPrompt.slice(rulesStart, sentPrompt.indexOf("\nPrioritize:", rulesStart));
+
+for (const instruction of [
+  "theSignal: anchor the claim in at least one specific, named thing from the resources you return",
+  "a named tool, release, paper or practice",
+  "by its title or source as given in the input",
+  "supportingSignals: each item must be traceable to one resource you return",
+  "must say which one by title or source",
+  "nextWeekWatchlist: each item names one concrete, checkable thing: a named project, release, standard or event",
+  "Do not invent a release, version, date or event",
+  "nextWeekWatchlist: open each item differently",
+  "do not quote it in these three sections",
+  "Do not make unqualified universal claims",
+  `Do not spell it out as "${spelledOutAi}"`,
+  "Do not repeat a content word within a sentence."
+]) {
+  assert.ok(rules.includes(instruction), `Prompt should say: ${instruction}`);
+}
+assert.ok(unsupportedIntensifiers.length > 0);
+for (const word of unsupportedIntensifiers) {
+  assert.ok(rules.includes(`"${word}"`), `Prompt should rule out "${word}".`);
+}
+
+// The names the model may cite are the ones in this input, next to the rule
+// rather than only inside the Candidates JSON further down.
+const names = rules.slice(rules.indexOf("Titles and sources in the input."));
+for (const { title, source } of fixtures) {
+  assert.ok(names.includes(`- ${JSON.stringify(title)} (${source})`), `Prompt should list "${title}" as citable.`);
+}
+assert.equal(names.match(/^  - /gm)?.length, fixtures.length, "Only titles in the input may be listed.");
+assert.ok(!block.includes(fixtures[0].title), "Names come from the input, not from fixed text.");
 
 console.log(`Prompt test passed (${bannedTerms.length} banned terms present).`);
