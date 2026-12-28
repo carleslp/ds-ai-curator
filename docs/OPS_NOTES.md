@@ -7,6 +7,15 @@
 
 If Make cannot be changed first, deploy with `RELEVANCE_JUDGE=off`. That skips both new steps.
 
+## Manual calls: `?dryRun=1`
+
+A normal `/api/daily-digest` call is a real issue: it adds the lead thesis to the thesis ledger, remembers the articles it showed so the next issue skips them, and caches the digest. When you call it by hand to look at the result, add `?dryRun=1` (or `?dryRun=true`). The run reads that history but writes none of it, so the next call shows the same articles. Without a durable ledger the history lives in the process; with one, a manual call without the flag before the weekly send would use up that week's best articles.
+
+- `/api/debug-digest` never writes, with or without the flag.
+- **Make must NOT send `dryRun`.** The weekly send has to write, or the next issue repeats this one.
+- The debug payload has `ledgerPersisted`: `true` only if that call added a ledger entry. After a dry run it is `false`.
+- A dry run still makes the real provider requests and uses their quota.
+
 ## Where the time goes
 
 Limits set in code, not measurements:
