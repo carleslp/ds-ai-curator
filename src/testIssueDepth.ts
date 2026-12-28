@@ -37,6 +37,9 @@ for (const name of ["OPENAI_API_KEY", "CURATOR_MAX_AGE_DAYS", "CURATOR_ALLOW_DAT
 let judgePrompts: string[] = [];
 let rankPrompts: string[] = [];
 let omitted: string[] = [];
+const ownSignals = ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."];
+let supportingSignals = ownSignals;
+let rankDown = false;
 let theSignal = "Component contracts now decide whether agents reuse a system. Teams that write them down review less.";
 
 type Ranked = { title: string; source: string; url: string };
@@ -48,7 +51,7 @@ const verdictsFor = (prompt: string) =>
   }));
 const issueFor = (candidates: Ranked[]) => ({
   date: "", trend_summary: "Contracts replace prose.", theSignal,
-  supportingSignals: ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."],
+  supportingSignals,
   nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."],
   needsMoreSources: false,
   resources: candidates.filter(({ title }) => !omitted.includes(title)).map(({ title, source, url }) => ({
@@ -70,6 +73,7 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
     const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
     const judging = prompt.startsWith("You are a strict relevance judge");
     (judging ? judgePrompts : rankPrompts).push(prompt);
+    if (rankDown && !judging) return new Response("bad request", { status: 400 });
     const text = JSON.stringify(judging ? verdictsFor(prompt) : issueFor(sent()));
     return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
   }
@@ -98,6 +102,7 @@ async function run() {
   return {
     result,
     html,
+    ranked: sent(),
     debug: buildDebugResponse(result),
     pick: result.digest.editorsPick?.source ?? null,
     others: result.digest.resources.map(({ source }) => source)
@@ -149,6 +154,37 @@ const refused = await run();
 assert.equal(refused.pick, null);
 assert.deepEqual(refused.others, [github.source]);
 omitted = [];
+
+// --- Articles from other stories (PR-121) ---
+
+// Each kept article formed a story of its own, and only the strongest one shipped.
+const sources = (list: { source: string }[]) => list.map(({ source }) => source).sort();
+assert.deepEqual(sources(issue.ranked), sources([bradFrost, sparkbox, sidebar]));
+assert.deepEqual([issue.pick, ...issue.others].sort(), sources([bradFrost, sparkbox, sidebar]));
+assert.deepEqual(sources(recent.ranked), sources(cards), "four at most");
+// The checks before this one still apply: no AI, or a patch note, is not sent.
+for (const { title } of [checks, styleDictionary]) assert.ok(!issue.ranked.some((item) => item.title === title), title);
+// They take no part in the thesis.
+assert.deepEqual(issue.result.leadSignal?.evidence.map(({ resourceRef }) => resourceRef.url), [bradFrost.url]);
+assert.ok(!issue.html.includes("another story"));
+
+// The model decides which connect, and a signal citing one it left out goes too.
+githubAge = 297;
+omitted = [sparkbox.title];
+supportingSignals = ["Variant rules moved into metadata.", "The Sparkbox Foundry article warns about review time.", "The Sidebar article says drift starts early."];
+const connected = await run();
+assert.deepEqual([connected.pick, ...connected.others].sort(), sources([bradFrost, sidebar]));
+assert.deepEqual(connected.debug.omittedByModel.map(({ url }) => url), [sparkbox.url]);
+assert.ok(!connected.html.includes("Sparkbox Foundry") && connected.html.includes(supportingSignals[2]));
+omitted = [];
+supportingSignals = ownSignals;
+
+// Without a model answer nothing has checked that they connect.
+rankDown = true;
+const fallback = await run();
+assert.equal(fallback.result.mode, "candidateFallback");
+assert.deepEqual([fallback.pick, ...fallback.others].filter(Boolean), [bradFrost.source]);
+rankDown = false;
 
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);

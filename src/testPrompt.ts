@@ -164,6 +164,9 @@ for (const kept of ["relevance_score < 4", "must include at least one AI anchor"
 assert.equal(buildPrompt(fixtures, new Set()), buildPrompt(fixtures));
 assert.ok(!sentPrompt.includes("checked against its full article"));
 
+// PR-121: the input can hold several stories, and the model keeps the set coherent.
+assert.ok(sentPrompt.includes("Leave out one that is about something else, even a good one. theSignal must hold for the set you return."));
+
 // The names the model may cite are the ones in this input, next to the rule
 // rather than only inside the Candidates JSON further down.
 const names = rules.slice(rules.indexOf("Titles and sources in the input."));

@@ -166,6 +166,10 @@ export type EditorialThesisResult = {
   evidencePromotionRejections: EvidencePromotionRejection[];
   representativeLeadEvidence: SignalEvidence | null;
   representativeSupportingEvidence: SignalEvidence[];
+  // Articles the judge read and kept that belong to another story. They are sent
+  // to the ranking model, which leaves out the ones that do not connect. They
+  // take no part in the thesis, the narrative or the ledger.
+  otherStoryEvidence: SignalEvidence[];
   representativeSelectionReasons: string[];
   hiddenEvidenceCount: number;
   hiddenEvidenceReasons: HiddenEvidenceReason[];
@@ -174,6 +178,9 @@ export type EditorialThesisResult = {
   evidenceReasoning: EvidenceReasoningDebug;
   supportingResourceRanking: SupportingResourceRankingDebug;
 };
+
+// Articles sent to the ranking model, including the lead.
+const maxRankedArticles = 4;
 
 type EvidenceCandidate = {
   candidate: CandidateResource;
@@ -1009,7 +1016,7 @@ function representativeEvidenceGroup(leadGroup: EvidenceCandidate[], leadUrl: st
   const remaining = reasoning.kept.filter((item) => item.candidate.url !== leadUrl);
   const rankingCandidates = leadGroup.filter((item) => item.candidate.url !== leadUrl);
 
-  while (representatives.length < 4 && remaining.length > 0) {
+  while (representatives.length < maxRankedArticles && remaining.length > 0) {
     const scored = remaining
       .map((item) => ({ item, score: representativeScore(item, representatives) }))
       .sort((a, b) => b.score.finalRepresentativeScore - a.score.finalRepresentativeScore);
@@ -1049,11 +1056,31 @@ function representativeEvidenceGroup(leadGroup: EvidenceCandidate[], leadUrl: st
   };
 }
 
+// Fills the places the main story leaves empty, strongest story first. The issue
+// shows one card per publisher, so a second one would only waste a place.
+function otherStoryArticles(
+  groups: EvidenceCandidate[][],
+  secondaryStories: EditorialDeliberationStory[],
+  representatives: EvidenceCandidate[]
+): EvidenceCandidate[] {
+  const publishers = new Set(representatives.map((item) => sourceFamilyFor(item.candidate)));
+  const articles: EvidenceCandidate[] = [];
+  for (const item of secondaryStories.flatMap(({ clusterIndexes }) => clusterIndexes.flatMap((index) => groups[index]))) {
+    const publisher = sourceFamilyFor(item.candidate);
+    if (representatives.length + articles.length >= maxRankedArticles) break;
+    if (!item.decision.articleEvidence || publishers.has(publisher)) continue;
+    publishers.add(publisher);
+    articles.push({ ...item, evidence: { ...item.evidence, role: "context" } });
+  }
+  return articles;
+}
+
 function selectionFromLeadEvidence(
   selectionResult: EditorialSelectionResult,
   leadGroup: EvidenceCandidate[],
   leadSignal: CandidateSignal | null,
-  representatives: EvidenceCandidate[]
+  representatives: EvidenceCandidate[],
+  otherStories: EvidenceCandidate[]
 ): EditorialSelectionResult {
   if (!leadSignal) {
     return {
@@ -1068,7 +1095,8 @@ function selectionFromLeadEvidence(
   const leadUrl = leadSignal.resourceUrl;
   const selectedCandidates = [
     ...representatives.filter((item) => item.candidate.url === leadUrl).map((item) => item.candidate),
-    ...representatives.filter((item) => item.candidate.url !== leadUrl).map((item) => item.candidate)
+    ...representatives.filter((item) => item.candidate.url !== leadUrl).map((item) => item.candidate),
+    ...otherStories.map((item) => item.candidate)
   ];
   const selectedDecisions = [
     ...representatives.filter((item) => item.candidate.url === leadUrl).map((item) => ({
@@ -1079,6 +1107,12 @@ function selectionFromLeadEvidence(
     ...representatives.filter((item) => item.candidate.url !== leadUrl).map((item) => ({
       ...item.decision,
       selectedBecause: item.decision.selectedBecause || `Selected as ${item.evidence.role} Evidence for "${leadSignal.claim}".`,
+      skippedBecause: ""
+    })),
+    ...otherStories.map((item) => ({
+      ...item.decision,
+      rejectionReason: "",
+      selectedBecause: "Read and kept, but part of another story. The ranking model decides whether it connects to the Signal.",
       skippedBecause: ""
     }))
   ];
@@ -1383,7 +1417,10 @@ export function selectEditorialThesis(
         },
         evidenceReasoning: emptyEvidenceReasoning()
       };
-  const selectionResult = selectionFromLeadEvidence(baseSelection, leadGroup, leadSignal, representativeResult.representatives);
+  const otherStories = leadSignal
+    ? otherStoryArticles(evidenceGroupsRaw, deliberation.decision.secondaryStories, representativeResult.representatives)
+    : [];
+  const selectionResult = selectionFromLeadEvidence(baseSelection, leadGroup, leadSignal, representativeResult.representatives, otherStories);
   const candidateSignals = leadSignal ? [leadSignal] : [];
   const rejectedSignals = selectionResult.rejectedDecisions.map((decision) => ({
     resourceUrl: decision.url,
@@ -1434,6 +1471,7 @@ export function selectEditorialThesis(
     evidencePromotionRejections,
     representativeLeadEvidence: representativeResult.representatives[0]?.evidence ?? null,
     representativeSupportingEvidence: representativeResult.representatives.slice(1).map((item) => item.evidence),
+    otherStoryEvidence: otherStories.map((item) => item.evidence),
     representativeSelectionReasons: representativeResult.representativeSelectionReasons,
     hiddenEvidenceCount: representativeResult.hiddenEvidenceReasons.length,
     hiddenEvidenceReasons: representativeResult.hiddenEvidenceReasons,

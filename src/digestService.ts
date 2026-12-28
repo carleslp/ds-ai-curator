@@ -1137,6 +1137,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
   let evidencePromotionRejections: EvidencePromotionRejection[] = [];
   let representativeLeadEvidence: SignalEvidence | null = null;
   let representativeSupportingEvidence: SignalEvidence[] = [];
+  let otherStoryEvidence: SignalEvidence[] = [];
   let representativeSelectionReasons: string[] = [];
   let hiddenEvidenceCount = 0;
   let hiddenEvidenceReasons: HiddenEvidenceReason[] = [];
@@ -1274,6 +1275,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       evidencePromotionRejections = thesisResult.evidencePromotionRejections;
       representativeLeadEvidence = thesisResult.representativeLeadEvidence;
       representativeSupportingEvidence = thesisResult.representativeSupportingEvidence;
+      otherStoryEvidence = thesisResult.otherStoryEvidence;
       representativeSelectionReasons = thesisResult.representativeSelectionReasons;
       hiddenEvidenceCount = thesisResult.hiddenEvidenceCount;
       hiddenEvidenceReasons = thesisResult.hiddenEvidenceReasons;
@@ -1436,7 +1438,9 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         applyWorkflowImpactEditorsPick(withEditorialSections(ranked.digest), selectionResult),
         selectionResult,
         representativeLeadEvidence,
-        representativeSupportingEvidence,
+        // Only here: without a model answer nothing has checked that articles
+        // from other stories connect, so the fallback issue leaves them out.
+        [...representativeSupportingEvidence, ...otherStoryEvidence],
         leadSignal,
         narrativeExtraction,
         editorialBrief,

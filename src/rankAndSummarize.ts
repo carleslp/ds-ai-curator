@@ -425,6 +425,7 @@ Rules:
 - Do not require the literal phrase "design system" when the resource clearly affects mature DS workflows through Storybook component metadata, Figma metadata, design-to-code, token automation, component generation, QA automation, accessibility automation, documentation automation, or AI agents consuming component APIs.
 - Figma2Code-style resources should pass when they connect Figma, design-to-code, LLM/automation, and UI implementation workflow.
 - Reject resources with maturityLevel "basic"; prefer advanced signals about improving, automating, validating, governing, or integrating mature Design System workflows.
+- The candidates may belong to more than one story. Return the ones that support, qualify or complicate the claim in theSignal. Leave out one that is about something else, even a good one. theSignal must hold for the set you return.
 - If fewer than 5 candidates are worth reading, return fewer than 5 and set needsMoreSources: true.
 - Never fabricate resources.${unscoredRule}
 - Trend summary must be max 120 words and focus only on AI impact on Design Systems, Figma, Storybook, tokens, documentation, governance, QA, or agents.
