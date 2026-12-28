@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { finalizeCandidates, type CandidateResource } from "./collectCandidates.js";
+import { scoreEditorialCandidate } from "./editorialEngine.js";
+import { evaluateEditorialQualification } from "./editorialQualification.js";
 import { selectEditorialThesis } from "./editorialThesis.js";
+import { aiEvidenceForText } from "./filterCandidates.js";
+import { classifyCandidateTopics } from "./topicClassifier.js";
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
@@ -65,5 +69,29 @@ assert.equal(
   2,
   "An item skipped only for topic diversity is still promoted."
 );
+
+// PR-91G: keyword lists match whole words, not fragments of other words.
+const lookalikeText = "Capital storage, reagent fulfillment and rapid agency news";
+assert.equal(aiEvidenceForText(lookalikeText), "", "storage/reagent/fulfillment/agency are not AI evidence.");
+const lookalike = collected({ title: lookalikeText, snippet: "The average order leaves our storage within a day." });
+assert.deepEqual(classifyCandidateTopics(lookalike).aiTopics, [], "No AI topic from lookalike words.");
+assert.equal(lookalike.technicalDepthScore, 2, "\"api\" must not match capital or rapid.");
+assert.equal(lookalike.noveltyScore, 2, "\"new\" must not match news, nor \"agent\" reagent.");
+assert.equal(scoreEditorialCandidate(lookalike).aiScore, 0);
+
+const realAi = collected({ title: "Agentic design-to-code with LLMs", snippet: "MCP, agents and component libraries." });
+assert.deepEqual(classifyCandidateTopics(realAi).aiTopics, ["LLM", "Agents", "MCP", "Design-to-Code"]);
+assert.equal(
+  scoreEditorialCandidate(collected({ title: "A design-to-code retrospective", snippet: "What design to code changed for us." })).workflowScore,
+  10,
+  "Two spellings of design-to-code score once."
+);
+
+// A documentation essay must not be hard-rejected as an index page.
+const docsEssay = collected({
+  title: "Writing documentation people read",
+  snippet: "How our design systems group rewrote its guidance in Figma and Storybook."
+});
+assert.equal(evaluateEditorialQualification(docsEssay).qualificationDecision, "qualified");
 
 console.log("Relevance gates test passed.");

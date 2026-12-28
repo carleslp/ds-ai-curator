@@ -1,5 +1,6 @@
 import { curatedSources, type CuratedSource } from "./sources.js";
 import { cleanText, decodeHtmlEntities, stripHtmlTags, summarizeReleaseText, truncateText } from "./textUtils.js";
+import { countMatchingTerms, hasAllTerms } from "./termMatch.js";
 
 export type SourceCategory = "Official" | "Practical" | "Talk" | "Community" | "Research" | "Social";
 
@@ -113,20 +114,12 @@ function textForScoring(candidate: Pick<CandidateResource, "title" | "source" | 
   return ` ${candidate.title} ${candidate.source} ${candidate.snippet} ${candidate.rawText} `.toLowerCase();
 }
 
-function countMatches(text: string, terms: string[]): number {
-  return terms.reduce((count, term) => count + (text.includes(term) ? 1 : 0), 0);
-}
-
 function clampAudienceValue(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
 function compactText(value: string): string {
   return value.replace(/\s+/g, " ").trim();
-}
-
-function containsAll(text: string, terms: string[]): boolean {
-  return terms.every((term) => text.includes(term));
 }
 
 function evidenceSentence(candidate: UnscoredCandidateResource, label: string, matchedTerms: string[]): string {
@@ -164,7 +157,7 @@ function directDesignSystemEvidenceFor(candidate: UnscoredCandidateResource): st
     return "";
   }
 
-  const match = evidenceRules.find((rule) => containsAll(combined, rule.terms));
+  const match = evidenceRules.find((rule) => hasAllTerms(combined, rule.terms));
   if (!match) {
     return "";
   }
@@ -271,10 +264,10 @@ function audienceValuesFor(candidate: UnscoredCandidateResource, category: Sourc
   const denseSignals = ["paper", "benchmark", "abstract", "dataset", "survey", "release notes", "changelog", "alpha", "beta"];
   const designerSignals = ["designer", "designers", "product design", "ux", "figma", "design system", "design systems", "tokens", "components"];
 
-  const teachingMatches = countMatches(text, teachingSignals);
-  const practicalMatches = countMatches(text, practicalSignals);
-  const designerMatches = countMatches(text, designerSignals);
-  const denseMatches = countMatches(text, denseSignals);
+  const teachingMatches = countMatchingTerms(text, teachingSignals);
+  const practicalMatches = countMatchingTerms(text, practicalSignals);
+  const designerMatches = countMatchingTerms(text, designerSignals);
+  const denseMatches = countMatchingTerms(text, denseSignals);
 
   if (teachingMatches > 0) {
     readerValue += Math.min(14, teachingMatches * 4);
@@ -411,10 +404,10 @@ export function scoreCandidate(candidate: UnscoredCandidateResource): CandidateR
     "design-to-code"
   ];
 
-  const relevanceScore = clampScore(2 + Math.min(3, countMatches(text, directDsSignals)));
-  const technicalDepthScore = clampScore(2 + Math.min(3, countMatches(text, technicalSignals)));
-  const practicalityScore = clampScore(2 + Math.min(3, countMatches(text, actionSignals)));
-  const noveltyScore = clampScore(2 + Math.min(3, countMatches(text, noveltySignals)));
+  const relevanceScore = clampScore(2 + Math.min(3, countMatchingTerms(text, directDsSignals)));
+  const technicalDepthScore = clampScore(2 + Math.min(3, countMatchingTerms(text, technicalSignals)));
+  const practicalityScore = clampScore(2 + Math.min(3, countMatchingTerms(text, actionSignals)));
+  const noveltyScore = clampScore(2 + Math.min(3, countMatchingTerms(text, noveltySignals)));
   const recencyScore = calculateRecencyScore(candidate.published_date);
   const directDesignSystemEvidence = directDesignSystemEvidenceFor(candidate);
   const sourceCategory = sourceCategoryFor(candidate);

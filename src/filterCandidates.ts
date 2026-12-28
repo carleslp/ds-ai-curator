@@ -1,4 +1,5 @@
 import type { CandidateResource } from "./collectCandidates.js";
+import { firstMatchingTerm, hasAnyTerm, matchesTerm } from "./termMatch.js";
 
 export type RejectedCandidate = {
   title: string;
@@ -381,27 +382,19 @@ function candidatePrimaryContent(candidate: CandidateResource): string {
   return ` ${candidate.title} ${candidate.url} ${candidate.rawText} `.toLowerCase();
 }
 
-function containsAny(text: string, keywords: string[]): boolean {
-  return keywords.some((keyword) => text.includes(keyword));
-}
-
-function firstMatch(text: string, keywords: string[]): string | undefined {
-  return keywords.find((keyword) => text.includes(keyword));
-}
-
 export function aiEvidenceForText(text: string): string {
   const normalized = ` ${text.toLowerCase()} `;
-  const match = firstMatch(normalized, matureAiAnchors);
+  const match = firstMatchingTerm(normalized, matureAiAnchors);
   return match ? `Matched AI anchor: ${match.trim()}` : "";
 }
 
 export function designSystemEvidenceForText(text: string): string {
   const normalized = ` ${text.toLowerCase()} `;
-  const match = firstMatch(normalized, matureWorkflowAnchors);
+  const match = firstMatchingTerm(normalized, matureWorkflowAnchors);
   if (match) return `Matched Design System workflow anchor: ${match.trim()}`;
 
-  const hasDesignToCode = normalized.includes("design-to-code") || normalized.includes("design to code");
-  const designToCodeCompanion = firstMatch(normalized, designToCodeWorkflowCompanions);
+  const hasDesignToCode = matchesTerm(normalized, "design-to-code");
+  const designToCodeCompanion = firstMatchingTerm(normalized, designToCodeWorkflowCompanions);
   if (hasDesignToCode && designToCodeCompanion) {
     return `Matched mature implementation workflow: design-to-code + ${designToCodeCompanion.trim()}`;
   }
@@ -411,8 +404,8 @@ export function designSystemEvidenceForText(text: string): string {
 
 export function maturityLevelForText(text: string): "advanced" | "intermediate" | "basic" {
   const normalized = ` ${text.toLowerCase()} `;
-  const hasBeginnerSignal = containsAny(normalized, beginnerSignals);
-  const hasAdvancedSignal = containsAny(normalized, advancedAiSignals);
+  const hasBeginnerSignal = hasAnyTerm(normalized, beginnerSignals);
+  const hasAdvancedSignal = hasAnyTerm(normalized, advancedAiSignals);
   const hasWorkflowEvidence = Boolean(designSystemEvidenceForText(normalized));
 
   if (hasBeginnerSignal && !hasAdvancedSignal) return "basic";
@@ -491,22 +484,22 @@ function isStorybookRelease(candidate: CandidateResource): boolean {
 }
 
 function hasRelevantStorybookReleaseAi(candidate: CandidateResource): boolean {
-  return containsAny(candidateContent(candidate), storybookReleaseAiSignals);
+  return hasAnyTerm(candidateContent(candidate), storybookReleaseAiSignals);
 }
 
 function isGenericMcpCandidate(candidate: CandidateResource): boolean {
   const content = candidateContent(candidate);
-  const hasMcpOrAgent = containsAny(content, genericMcpOrAgentSignals);
+  const hasMcpOrAgent = hasAnyTerm(content, genericMcpOrAgentSignals);
   const hasUiWorkflow =
-    containsAny(content, matureWorkflowAnchors) ||
-    containsAny(content, designToCodeWorkflowCompanions) ||
+    hasAnyTerm(content, matureWorkflowAnchors) ||
+    hasAnyTerm(content, designToCodeWorkflowCompanions) ||
     content.includes("ui implementation");
 
   return hasMcpOrAgent && !hasUiWorkflow;
 }
 
 function isGenericMarketingCandidate(candidate: CandidateResource): boolean {
-  return containsAny(candidateContent(candidate), marketingSignals);
+  return hasAnyTerm(candidateContent(candidate), marketingSignals);
 }
 
 function rejectionFlags(candidate: CandidateResource) {
@@ -528,7 +521,7 @@ function hasStrongFigmaDesignSystemAngle(candidate: CandidateResource): boolean 
   const hasFigma = primaryContent.includes("figma") || candidate.url.includes("figma.com");
 
   return (
-    (hasDesignSystem && containsAny(primaryContent, figmaStrongDesignSystemSignals)) ||
+    (hasDesignSystem && hasAnyTerm(primaryContent, figmaStrongDesignSystemSignals)) ||
     (hasFigma && primaryContent.includes("mcp") && hasDesignSystem) ||
     (hasFigma && (primaryContent.includes("design-to-code") || primaryContent.includes("design to code"))) ||
     (hasFigma && primaryContent.includes("code connect")) ||
@@ -543,9 +536,9 @@ function rejectionReason(candidate: CandidateResource): string | undefined {
   const designSystemEvidence = designSystemEvidenceForText(text);
   const maturityLevel = maturityLevelForText(text);
   const flags = rejectionFlags(candidate);
-  const hasHighPriorityKeyword = containsAny(text, highPriorityKeywords);
+  const hasHighPriorityKeyword = hasAnyTerm(text, highPriorityKeywords);
   const hasDirectEvidence = candidate.directDesignSystemEvidence.trim().length > 0;
-  const hasDirectDesignSystemSignal = containsAny(text, directDesignSystemSignals);
+  const hasDirectDesignSystemSignal = hasAnyTerm(text, directDesignSystemSignals);
 
   if (flags.missingAiEvidence) {
     return "Rejected because no AI relevance anchor was found for a mature Design System workflow.";
@@ -583,7 +576,7 @@ function rejectionReason(candidate: CandidateResource): string | undefined {
     return "Rejected because directDesignSystemEvidence is empty.";
   }
 
-  if (containsAny(content, falsePositiveDomainSignals) && !hasDirectDesignSystemSignal) {
+  if (hasAnyTerm(content, falsePositiveDomainSignals) && !hasDirectDesignSystemSignal) {
     return "Rejected false-positive domain match without explicit UI or Design System evidence.";
   }
 
@@ -591,11 +584,11 @@ function rejectionReason(candidate: CandidateResource): string | undefined {
     return "Rejected because no high-priority Design System keyword was found.";
   }
 
-  if (isArxiv(candidate) && (!hasDirectDesignSystemSignal || containsAny(content, falsePositiveDomainSignals))) {
+  if (isArxiv(candidate) && (!hasDirectDesignSystemSignal || hasAnyTerm(content, falsePositiveDomainSignals))) {
     return "Rejected generic arXiv MCP/agent paper without explicit UI, Design System, component, Figma, Storybook, token, frontend, accessibility, or Design QA evidence.";
   }
 
-  if (isFigmaSource(candidate) && !containsAny(content, figmaSpecificSignals)) {
+  if (isFigmaSource(candidate) && !hasAnyTerm(content, figmaSpecificSignals)) {
     return "Rejected generic Figma page without AI, MCP, design systems, components, tokens, Code Connect, Dev Mode, or design-to-code angle.";
   }
 
@@ -607,7 +600,7 @@ function rejectionReason(candidate: CandidateResource): string | undefined {
     return "Rejected Figma source without design systems plus AI/MCP/agent/code/tokens/component generation, Figma+MCP+design systems, Figma+design-to-code, Figma+Code Connect, or Figma+component generation.";
   }
 
-  if (isFigmaSource(candidate) && !containsAny(content, figmaAngleSignals)) {
+  if (isFigmaSource(candidate) && !hasAnyTerm(content, figmaAngleSignals)) {
     return "Rejected generic Figma page without AI, MCP, component, token, Code Connect, Dev Mode, agent, or design-to-code angle.";
   }
 
@@ -615,20 +608,20 @@ function rejectionReason(candidate: CandidateResource): string | undefined {
     return "Rejected Figma Weave/media workflow content without clear Design System evidence.";
   }
 
-  if (isGenericDocumentationPage(candidate) && !containsAny(content, documentationSpecificSignals)) {
+  if (isGenericDocumentationPage(candidate) && !hasAnyTerm(content, documentationSpecificSignals)) {
     return "Rejected generic documentation page without AI, MCP, Design System, token, component, or design-to-code specificity.";
   }
 
-  if (containsAny(text, rejectionSignals) && !containsAny(text, requiredForGenericAi)) {
+  if (hasAnyTerm(text, rejectionSignals) && !hasAnyTerm(text, requiredForGenericAi)) {
     return "Rejected low-quality/generic editorial pattern.";
   }
 
-  if (isMedium(candidate) && !containsAny(text, mediumAllowedSignals)) {
+  if (isMedium(candidate) && !hasAnyTerm(text, mediumAllowedSignals)) {
     return "Rejected Medium item without explicit Design System, Figma, Storybook, token, MCP, accessibility, or AI Design QA relevance.";
   }
 
-  const looksLikeGenericAi = containsAny(text, genericAiSignals);
-  if ((looksLikeGenericAi || isBroadAiToolingSource(candidate)) && !containsAny(text, requiredForGenericAi)) {
+  const looksLikeGenericAi = hasAnyTerm(text, genericAiSignals);
+  if ((looksLikeGenericAi || isBroadAiToolingSource(candidate)) && !hasAnyTerm(text, requiredForGenericAi)) {
     return "Rejected generic AI/tooling item without Design System workflow connection.";
   }
 

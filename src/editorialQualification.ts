@@ -1,5 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
+import { countMatchingTerms, hasAnyTerm } from "./termMatch.js";
 
 export type EditorialQualificationDecision = "qualified" | "rejected";
 
@@ -182,37 +183,29 @@ function candidateText(candidate: CandidateResource): string {
   ).toLowerCase();
 }
 
-function countMatches(text: string, terms: string[]): number {
-  return terms.reduce((count, term) => count + (text.includes(term) ? 1 : 0), 0);
-}
-
-function hasAny(text: string, terms: string[]): boolean {
-  return terms.some((term) => text.includes(term));
-}
-
 function isPreferredSource(text: string): boolean {
-  return hasAny(text, preferredSources);
+  return hasAnyTerm(text, preferredSources);
 }
 
 function isDocumentationIndex(candidate: CandidateResource, text: string): boolean {
   const url = candidate.url.toLowerCase();
   const title = candidate.title.toLowerCase();
   return (
-    hasAny(text, ["documentation index", "docs index", "reference index", "help center", "search results", "link directory"]) ||
+    hasAnyTerm(text, ["documentation index", "docs index", "reference index", "help center", "search results", "link directory"]) ||
     url.includes("/search?") ||
-    (title.includes("documentation") && !hasAny(text, ["ai", "mcp", "agent", "component", "token", "design-to-code", "code connect"]))
+    (title.includes("documentation") && !hasAnyTerm(text, ["ai", "mcp", "agent", "component", "token", "design-to-code", "code connect", "design system"]))
   );
 }
 
 function domainAffinityFor(candidate: CandidateResource, text: string): number {
-  if (hasAny(text, unrelatedDomains)) return 0;
+  if (hasAnyTerm(text, unrelatedDomains)) return 0;
 
-  const dsMatches = countMatches(text, designSystemTerms);
+  const dsMatches = countMatchingTerms(text, designSystemTerms);
   if (dsMatches >= 4) return 10;
   if (dsMatches >= 2) return 9;
-  if (hasAny(text, ["frontend architecture", "developer experience", "ai tooling for ui", "ui engineering"])) return 8;
-  if (hasAny(text, ["software engineering", "developer tools", "code generation"])) return 5;
-  if (hasAny(text, genericAiTerms)) return 2;
+  if (hasAnyTerm(text, ["frontend architecture", "developer experience", "ai tooling for ui", "ui engineering"])) return 8;
+  if (hasAnyTerm(text, ["software engineering", "developer tools", "code generation"])) return 5;
+  if (hasAnyTerm(text, genericAiTerms)) return 2;
   if (candidate.directDesignSystemEvidence.trim().length > 0) return 8;
   return 0;
 }
@@ -221,11 +214,11 @@ function audienceFitFor(candidate: CandidateResource, text: string, domainAffini
   let score = domainAffinity;
   if (isPreferredSource(text)) score += 1;
   if (candidate.readerValue >= 80) score += 1;
-  if (hasAny(text, teachingTerms)) score += 1;
-  if (hasAny(text, unrelatedDomains)) score = 0;
+  if (hasAnyTerm(text, teachingTerms)) score += 1;
+  if (hasAnyTerm(text, unrelatedDomains)) score = 0;
   if (isDocumentationIndex(candidate, text)) score -= 5;
-  if (hasAny(text, ["/topics/", "github.com/topics", "/issues/", "pricing", "book a demo", "contact sales"])) score -= 4;
-  if (hasAny(text, ["release notes", "changelog", "/releases"])) score -= 2;
+  if (hasAnyTerm(text, ["/topics/", "github.com/topics", "/issues/", "pricing", "book a demo", "contact sales"])) score -= 4;
+  if (hasAnyTerm(text, ["release notes", "changelog", "/releases"])) score -= 2;
   if (candidate.sourceCategory === "Research" && domainAffinity < 9) score -= 3;
   if (candidate.sourceCategory === "Social") score -= 2;
   return clampScore(score);
@@ -233,20 +226,20 @@ function audienceFitFor(candidate: CandidateResource, text: string, domainAffini
 
 function teachingValueFor(candidate: CandidateResource, text: string): number {
   let score = Math.round(candidate.learningValue / 12);
-  score += Math.min(3, countMatches(text, teachingTerms));
+  score += Math.min(3, countMatchingTerms(text, teachingTerms));
   if (isPreferredSource(text)) score += 1;
   if (isDocumentationIndex(candidate, text)) score -= 5;
-  if (hasAny(text, ["release notes", "changelog", "/releases", "api reference", "reference documentation"])) score -= 3;
-  if (hasAny(text, unrelatedDomains)) score = 0;
+  if (hasAnyTerm(text, ["release notes", "changelog", "/releases", "api reference", "reference documentation"])) score -= 3;
+  if (hasAnyTerm(text, unrelatedDomains)) score = 0;
   return clampScore(score);
 }
 
 function practicalRelevanceFor(candidate: CandidateResource, text: string, domainAffinity: number): number {
   let score = Math.min(10, domainAffinity);
-  score += Math.min(3, countMatches(text, practicalTerms));
+  score += Math.min(3, countMatchingTerms(text, practicalTerms));
   if (candidate.practicalityScore >= 4) score += 1;
-  if (hasAny(text, ["within design system", "mature design system", "component workflow", "design qa"])) score += 1;
-  if (hasAny(text, unrelatedDomains)) score = 0;
+  if (hasAnyTerm(text, ["within design system", "mature design system", "component workflow", "design qa"])) score += 1;
+  if (hasAnyTerm(text, unrelatedDomains)) score = 0;
   if (isDocumentationIndex(candidate, text)) score -= 3;
   return clampScore(score);
 }
@@ -267,7 +260,7 @@ function qualificationReasonFor(
   decision: EditorialQualificationDecision
 ): string {
   if (decision === "rejected") {
-    if (hasAny(text, unrelatedDomains)) {
+    if (hasAnyTerm(text, unrelatedDomains)) {
       return "Rejected by EQE because the resource belongs to an unrelated domain, not the Design Systems editorial universe.";
     }
     if (isDocumentationIndex(candidate, text)) {
@@ -304,9 +297,9 @@ export function evaluateEditorialQualification(candidate: CandidateResource): Ed
     practicalRelevance
   });
   const hardRejected =
-    hasAny(text, unrelatedDomains) ||
+    hasAnyTerm(text, unrelatedDomains) ||
     isDocumentationIndex(candidate, text) ||
-    hasAny(text, ["github.com/topics", "/topics/"]);
+    hasAnyTerm(text, ["github.com/topics", "/topics/"]);
   const thresholdRejected = (domainAffinity < 7 || audienceFit < 6) && editorialConfidence < 9;
   const qualificationDecision: EditorialQualificationDecision = hardRejected || thresholdRejected ? "rejected" : "qualified";
 

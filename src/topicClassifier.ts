@@ -1,5 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
+import { hasAnyTerm } from "./termMatch.js";
 
 export type AiTopic =
   | "LLM"
@@ -107,7 +108,7 @@ function classifyTopicGroup<TTopic extends string>(text: string, rules: TopicRul
   const topics = new Set<TTopic>();
 
   for (const rule of rules) {
-    if (rule.terms.some((term) => text.includes(term))) {
+    if (hasAnyTerm(text, rule.terms)) {
       topics.add(rule.topic);
     }
   }

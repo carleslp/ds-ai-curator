@@ -1,5 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
+import { canonicalTerm, hasAllTerms, hasAnyTerm } from "./termMatch.js";
 
 export interface EditorialScore {
   aiScore: number;
@@ -196,9 +197,13 @@ function normalizeIdentity(value: string): string {
 
 function scoreRules(text: string, rules: SignalRule[], reasons: string[]): number {
   let score = 0;
+  const scored = new Set<string>();
 
   for (const rule of rules) {
-    if (rule.terms.every((term) => text.includes(term))) {
+    // Rules listing both "design-to-code" and "design to code" score once.
+    const key = rule.terms.map(canonicalTerm).join(" + ");
+    if (!scored.has(key) && hasAllTerms(text, rule.terms)) {
+      scored.add(key);
       score += rule.points;
       reasons.push(rule.reason);
     }
@@ -229,7 +234,7 @@ function isArxivCandidate(candidate: CandidateResource): boolean {
 }
 
 function hasArxivUiEvidence(text: string): boolean {
-  return arxivUiEvidenceTerms.some((term) => text.includes(term));
+  return hasAnyTerm(text, arxivUiEvidenceTerms);
 }
 
 export function scoreEditorialCandidate(candidate: CandidateResource, candidates: CandidateResource[] = [candidate]): EditorialScore {

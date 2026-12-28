@@ -1,6 +1,7 @@
 import type { CandidateResource, SourceCategory } from "./collectCandidates.js";
 import { scoreEditorialCandidate, type EditorialScore } from "./editorialEngine.js";
 import { classifyCandidateTopics, type AiTopic, type DesignSystemTopic, type WorkflowTopic } from "./topicClassifier.js";
+import { hasAnyTerm } from "./termMatch.js";
 
 export type TopicGroup = "Storybook" | "Figma" | "AI Research" | "Enterprise Practice" | "Tooling" | "Other";
 
@@ -74,10 +75,6 @@ function hasAnyTopic<T extends string>(topics: T[], expected: T[]): boolean {
   return expected.some((topic) => topics.includes(topic));
 }
 
-function hasAnyText(text: string, terms: string[]): boolean {
-  return terms.some((term) => text.includes(term));
-}
-
 // Evidence-format candidates (primary sources) must prove the AI thesis
 // directly. Teaching/Practice artifacts teach the Design System practice the
 // thesis depends on and do not need to mention AI themselves. sourceCategory
@@ -86,7 +83,7 @@ function hasAnyText(text: string, terms: string[]): boolean {
 function isEvidenceFormatCandidate(candidate: CandidateResource, text: string): boolean {
   return (
     candidate.sourceCategory === "Research" ||
-    hasAnyText(text, [
+    hasAnyTerm(text, [
       "release notes",
       "changelog",
       "/releases",
@@ -113,7 +110,7 @@ function isTeachingCandidate(candidate: CandidateResource, text: string): boolea
   return (
     candidate.sourceCategory === "Practical" ||
     candidate.sourceCategory === "Talk" ||
-    hasAnyText(text, [
+    hasAnyTerm(text, [
       "essay",
       "talk",
       "video",
@@ -134,7 +131,7 @@ function isTeachingCandidate(candidate: CandidateResource, text: string): boolea
 function hasAiTextSignal(text: string): boolean {
   return (
     /(^|[^a-z])ai([^a-z]|$)/i.test(text) ||
-    hasAnyText(text, [
+    hasAnyTerm(text, [
       "artificial intelligence",
       "llm",
       "agent",
@@ -157,31 +154,31 @@ function uniqueReasons(reasons: string[]): string[] {
 function editorialValueFor(candidate: CandidateResource): Pick<EditorialSelectionDecision, "editorialValueMatch" | "editorialValueReason"> {
   const text = textForCandidate(candidate);
   const reasons = uniqueReasons([
-    hasAnyText(text, ["component generation", "component metadata", "component api", "component apis", "production-ready ui"])
+    hasAnyTerm(text, ["component generation", "component metadata", "component api", "component apis", "production-ready ui"])
       ? "changes how Design Systems are built"
       : "",
-    hasAnyText(text, ["documentation automation", "docs automation", "docgen", "machine-readable", "ai-ready documentation"])
+    hasAnyTerm(text, ["documentation automation", "docs automation", "docgen", "machine-readable", "ai-ready documentation"])
       ? "changes how Design Systems are documented"
       : "",
-    hasAnyText(text, ["design system agent", "agent consuming", "mcp", "model context protocol"])
+    hasAnyTerm(text, ["design system agent", "agent consuming", "mcp", "model context protocol"])
       ? "changes how AI agents consume Design Systems"
       : "",
-    hasAnyText(text, ["workflow", "checklist", "playbook", "pattern", "implementation"])
+    hasAnyTerm(text, ["workflow", "checklist", "playbook", "pattern", "implementation"])
       ? "introduces a workflow designers could realistically adopt"
       : "",
-    hasAnyText(text, ["governance", "guardrail", "standard", "policy"])
+    hasAnyTerm(text, ["governance", "guardrail", "standard", "policy"])
       ? "introduces governance practices"
       : "",
-    hasAnyText(text, ["design-to-code", "design to code", "figma2code", "ui code generation", "mockups to code"])
+    hasAnyTerm(text, ["design-to-code", "design to code", "figma2code", "ui code generation", "mockups to code"])
       ? "improves Design-to-Code"
       : "",
-    hasAnyText(text, ["design qa", "qa automation", "visual regression", "testing", "test automation"])
+    hasAnyTerm(text, ["design qa", "qa automation", "visual regression", "testing", "test automation"])
       ? "improves Design QA"
       : "",
-    hasAnyText(text, ["accessibility automation", "accessibility", "a11y"])
+    hasAnyTerm(text, ["accessibility automation", "accessibility", "a11y"])
       ? "improves accessibility workflows"
       : "",
-    hasAnyText(text, ["design tokens", "token intelligence", "figma variables", "variables", "style dictionary"])
+    hasAnyTerm(text, ["design tokens", "token intelligence", "figma variables", "variables", "style dictionary"])
       ? "improves Design Token workflows"
       : ""
   ]);
@@ -224,11 +221,11 @@ function actionabilityScoreFor(candidate: CandidateResource): number {
   ];
 
   for (const [terms, points] of positiveSignals) {
-    if (hasAnyText(text, terms)) score += points;
+    if (hasAnyTerm(text, terms)) score += points;
   }
 
   for (const [terms, points] of negativeSignals) {
-    if (hasAnyText(text, terms)) score -= points;
+    if (hasAnyTerm(text, terms)) score -= points;
   }
 
   return Math.max(0, Math.min(20, score));
@@ -241,23 +238,23 @@ function mondayMorningChangeFor(candidate: CandidateResource, actionabilityScore
     return "nothing";
   }
 
-  if (hasAnyText(text, ["storybook", "component metadata", "component api", "docgen"])) {
+  if (hasAnyTerm(text, ["storybook", "component metadata", "component api", "docgen"])) {
     return "Audit one Storybook component page for metadata, examples, props, and agent-readable documentation gaps.";
   }
 
-  if (hasAnyText(text, ["figma", "design-to-code", "figma2code", "ui code generation"])) {
+  if (hasAnyTerm(text, ["figma", "design-to-code", "figma2code", "ui code generation"])) {
     return "Review one Figma component against generated-code readiness: variant intent, metadata, tokens, and React mapping.";
   }
 
-  if (hasAnyText(text, ["qa", "visual regression", "accessibility", "a11y", "testing"])) {
+  if (hasAnyTerm(text, ["qa", "visual regression", "accessibility", "a11y", "testing"])) {
     return "Add one QA or accessibility check the Internal QA Agent should run before accepting AI-assisted component changes.";
   }
 
-  if (hasAnyText(text, ["governance", "guardrail", "policy"])) {
+  if (hasAnyTerm(text, ["governance", "guardrail", "policy"])) {
     return "Turn one governance rule into an explicit checklist item tied to documentation and Azure DevOps ownership.";
   }
 
-  if (hasAnyText(text, ["token", "variables", "style dictionary"])) {
+  if (hasAnyTerm(text, ["token", "variables", "style dictionary"])) {
     return "Inspect one token decision and document semantic intent so AI-generated UI cannot use tokens by name alone.";
   }
 
@@ -267,27 +264,27 @@ function mondayMorningChangeFor(candidate: CandidateResource, actionabilityScore
 function editorialTitleFor(candidate: CandidateResource): string {
   const text = textForCandidate(candidate);
 
-  if (candidate.source.toLowerCase().includes("storybook") && hasAnyText(text, ["ai", "mcp", "component metadata", "docgen"])) {
+  if (candidate.source.toLowerCase().includes("storybook") && hasAnyTerm(text, ["ai", "mcp", "component metadata", "docgen"])) {
     return "Storybook prepares AI-ready component metadata";
   }
 
-  if (hasAnyText(text, ["figma2code", "figma metadata", "design-to-code", "design to code"])) {
+  if (hasAnyTerm(text, ["figma2code", "figma metadata", "design-to-code", "design to code"])) {
     return "Why Figma metadata is becoming the bottleneck for Design-to-Code AI";
   }
 
-  if (hasAnyText(text, ["mobile user experience", "ui flows", "complete ui flows"])) {
+  if (hasAnyTerm(text, ["mobile user experience", "ui flows", "complete ui flows"])) {
     return "LLMs are beginning to reason about complete UI flows instead of isolated screens";
   }
 
-  if (hasAnyText(text, ["design tokens", "token intelligence", "figma variables"])) {
+  if (hasAnyTerm(text, ["design tokens", "token intelligence", "figma variables"])) {
     return "Design tokens are becoming an AI control surface";
   }
 
-  if (hasAnyText(text, ["accessibility automation", "qa automation", "visual regression"])) {
+  if (hasAnyTerm(text, ["accessibility automation", "qa automation", "visual regression"])) {
     return "AI-assisted QA is moving closer to Design System governance";
   }
 
-  if (hasAnyText(text, ["mcp", "model context protocol", "agent consuming"])) {
+  if (hasAnyTerm(text, ["mcp", "model context protocol", "agent consuming"])) {
     return "Agents need structured Design System context before they can act safely";
   }
 

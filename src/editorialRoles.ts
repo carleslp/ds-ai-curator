@@ -3,6 +3,7 @@ import type { EditorialQualification } from "./editorialQualification.js";
 import type { EditorialSelectionDecision } from "./editorialSelection.js";
 import type { TopicClassification } from "./topicClassifier.js";
 import { cleanText } from "./textUtils.js";
+import { hasAnyTerm } from "./termMatch.js";
 
 export type EditorialRole =
   | "Evidence"
@@ -86,10 +87,6 @@ function textForCandidate(candidate: CandidateResource): string {
   ).toLowerCase();
 }
 
-function hasAny(text: string, terms: string[]): boolean {
-  return terms.some((term) => text.includes(term));
-}
-
 function fit(
   role: EditorialRole,
   strength: EditorialRoleFit["fit"],
@@ -110,7 +107,7 @@ function isReleaseOrPrimary(text: string, candidate: CandidateResource): boolean
   return (
     candidate.sourceCategory === "Official" ||
     candidate.sourceCategory === "Research" ||
-    hasAny(text, [
+    hasAnyTerm(text, [
       "release notes",
       "changelog",
       "/releases",
@@ -129,7 +126,7 @@ function isTeachingArtifact(text: string, candidate: CandidateResource): boolean
   return (
     candidate.sourceCategory === "Practical" ||
     candidate.sourceCategory === "Talk" ||
-    hasAny(text, [
+    hasAnyTerm(text, [
       "essay",
       "talk",
       "video",
@@ -148,7 +145,7 @@ function isTeachingArtifact(text: string, candidate: CandidateResource): boolean
 }
 
 function isPracticeArtifact(text: string): boolean {
-  return hasAny(text, [
+  return hasAnyTerm(text, [
     "case study",
     "implementation",
     "workflow",
@@ -164,7 +161,7 @@ function isPracticeArtifact(text: string): boolean {
 }
 
 function isWatchlistSignal(text: string): boolean {
-  return hasAny(text, [
+  return hasAnyTerm(text, [
     "alpha",
     "beta",
     "preview",
@@ -179,7 +176,7 @@ function isWatchlistSignal(text: string): boolean {
 }
 
 function isReferenceDoc(text: string): boolean {
-  return hasAny(text, [
+  return hasAnyTerm(text, [
     "documentation",
     "docs",
     "api reference",
@@ -192,7 +189,7 @@ function isReferenceDoc(text: string): boolean {
 }
 
 function isCounterpoint(text: string): boolean {
-  return hasAny(text, [
+  return hasAnyTerm(text, [
     "risk",
     "limitation",
     "limits",
@@ -259,7 +256,7 @@ function roleFitsFor(
         true
       )
     );
-  } else if (releaseOrPrimary && hasAny(text, ["release notes", "changelog", "/releases"])) {
+  } else if (releaseOrPrimary && hasAnyTerm(text, ["release notes", "changelog", "/releases"])) {
     fits.push(
       fit(
         "Teaching",
@@ -275,7 +272,7 @@ function roleFitsFor(
     fits.push(
       fit(
         "Practice",
-        hasAny(text, ["case study", "implementation", "workflow", "migration"]) ? "strong" : "medium",
+        hasAnyTerm(text, ["case study", "implementation", "workflow", "migration"]) ? "strong" : "medium",
         "Practical workflow or implementation material can translate the thesis into team behavior.",
         "Show how a Design System team might act on the shift.",
         true
@@ -314,7 +311,7 @@ function roleFitsFor(
         rejected ? "medium" : "strong",
         "Documentation/reference material may support background lookup but should not be treated as recommended reading.",
         "Serve as background material when a reader needs implementation details.",
-        !rejected && !hasAny(text, ["search results", "documentation index", "docs index"])
+        !rejected && !hasAnyTerm(text, ["search results", "documentation index", "docs index"])
       )
     );
   }
