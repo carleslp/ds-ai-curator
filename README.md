@@ -35,6 +35,10 @@ Available endpoints:
 - `GET /api/debug-digest`
 - `GET /health`
 
+## Deployment Limits
+
+`vercel.json` asks for a 300 second limit on both digest functions. The Vercel plan's own maximum still applies. The Make HTTP module needs its timeout raised to match: see [docs/OPS_NOTES.md](docs/OPS_NOTES.md).
+
 ## Preview Email
 
 ```bash

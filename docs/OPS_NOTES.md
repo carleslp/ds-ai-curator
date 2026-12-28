@@ -1,0 +1,52 @@
+# Operations notes
+
+## Before deploying the relevance judge
+
+1. **Make:** set the HTTP module's timeout to 300 seconds. It was 40. At 40, Make can give up while the function is still working, and no email goes out.
+2. **Vercel:** confirm the 300 second limit took effect on the deployment (below).
+
+If Make cannot be changed first, deploy with `RELEVANCE_JUDGE=off`. That skips both new steps.
+
+## Where the time goes
+
+Limits set in code, not measurements:
+
+| Step | Limit |
+|---|---|
+| Article bodies (up to 15 items) | 12 s |
+| Relevance judge | 15 s |
+| Ranking, each configured provider | about 51 s with its one retry |
+
+Collecting sources and fetching the Recommended Reading candidates come on top. Shadow mode takes as long as enforce mode.
+
+## Function duration on Vercel
+
+`vercel.json` sets `builds[].config.maxDuration` to 300 for both digest functions. The plan's maximum still applies.
+
+Check it on a real deployment with `vercel inspect <deployment-url> --json`: each function's `timeout` should be 300. The check matters because `@vercel/node` 44.0.0 takes this value from the function file, and nothing in that package reads it from `builds[].config`. If `timeout` is not 300, add this to `api/daily-digest.ts` and `api/debug-digest.ts`:
+
+```ts
+export const config = { maxDuration: 300 };
+```
+
+## Environment variables
+
+| Variable | Values | Default |
+|---|---|---|
+| `RELEVANCE_JUDGE` | `off`, `shadow`, `enforce` | `shadow` |
+| `BODY_FETCH_BUDGET_MS` | milliseconds | `12000` |
+| `GEMINI_API_KEY` | required by the judge | none |
+
+- `off`: no judge call and no body fetch.
+- `shadow`: verdicts are recorded and the issue does not change.
+- `enforce`: rejected items are removed before selection. If every item is rejected, `/api/daily-digest` returns 503 and Make sends nothing.
+
+A redeploy is needed for a changed value to take effect.
+
+## What to look at in `/api/debug-digest`
+
+- `judge.status`: `ok`, `partial`, `failed`, `skipped` or `off`. On `partial` and `failed`, items without a verdict go through unjudged. This does not set `degraded`, so check it here.
+- `judge.verdicts`: one entry per item, with scores, quotes and a reason.
+- `judge.removedUrls`: what enforce mode removed.
+- `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
+- `omittedByModel`: items the ranking model left out. They stay out of the issue.
