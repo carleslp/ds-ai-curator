@@ -9,6 +9,7 @@ import type {
   SupportingSignalsContext
 } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
+import type { CarriedSectionDebug, CarriedSectionName, CarriedSections } from "./carriedSections.js";
 import { enumDerivedProse, validateSectionContracts } from "./editorialContracts.js";
 import { cleanText, truncateText } from "./textUtils.js";
 
@@ -43,6 +44,8 @@ export type EditorialWritingLayerDebug = {
     rewriteReasons: string[];
     finalContractPass: boolean;
     sections: Record<string, EditorialWritingLayerSectionDebug>;
+    // Live runs only (PR-41): what happened to each model-written section.
+    carriedSections?: Record<CarriedSectionName, CarriedSectionDebug>;
   };
   resourceCardIntegrity: ResourceCardIntegrityDebug;
 };
@@ -703,7 +706,8 @@ function validateResourceCardIntegrity(cards: Resource[], beforeCards: Resource[
 export function applyEditorialWritingLayer(
   digest: Digest,
   contexts: EditorialContexts,
-  leadSignal: CandidateSignal | null
+  leadSignal: CandidateSignal | null,
+  carried?: CarriedSections
 ): { digest: Digest } & EditorialWritingLayerDebug {
   const originalSections = draftFromDigest(digest);
   const initialContracts = validateSectionContracts(digest, leadSignal);
@@ -730,9 +734,14 @@ export function applyEditorialWritingLayer(
   // failure used to trip the all-sections fallback below and discard six
   // sections of clean LLM prose over one section with nothing to fix.
   const editorsPickOmitted = digest.editorsPick === null;
+  // Sections this layer must never replace with a template: an omitted Editor's
+  // Pick, and the model-written sections, which prepareCarriedSections() has
+  // already published, repaired or omitted. A violation left on one of them is
+  // reported, not papered over.
+  const neverTemplated = new Set<string>([...(editorsPickOmitted ? ["editorsPick"] : []), ...Object.keys(carried?.debug ?? {})]);
 
   for (const [sectionName, result] of Object.entries(initialContracts.sectionContracts)) {
-    if (sectionName === "editorsPick" && editorsPickOmitted) continue;
+    if (neverTemplated.has(sectionName)) continue;
     if (result.machineryLeakPass && result.ownershipPresencePass) continue;
 
     rewrittenSections.push(sectionName);
@@ -752,17 +761,32 @@ export function applyEditorialWritingLayer(
     if (sectionName === "supportingResources") finalSections.resources = fallbackSections.resources;
   }
 
+  const omittedCarriedSections = Object.entries(carried?.debug ?? {})
+    .filter(([, { status }]) => status === "omitted")
+    .map(([sectionName]) => sectionName);
+  for (const sectionName of omittedCarriedSections) {
+    rewriteReasons.push(`${sectionName}: omitted, the model's text failed the section contracts.`);
+  }
+
   let finalDigest = applySectionsToDigest(digest, finalSections);
   let finalContracts = validateSectionContracts(finalDigest, leadSignal);
   const repairableViolations = finalContracts.sectionContractViolations.filter(
-    (violation) => !(editorsPickOmitted && violation.startsWith("editorsPick "))
+    (violation) => !neverTemplated.has(violation.split(" ")[0])
   );
 
   if (repairableViolations.length > 0) {
-    finalSections = fallbackSections;
+    finalSections = carried
+      ? {
+          ...fallbackSections,
+          theSignal: finalSections.theSignal,
+          supportingSignals: finalSections.supportingSignals,
+          nextWeekWatchlist: finalSections.nextWeekWatchlist
+        }
+      : fallbackSections;
     finalDigest = applySectionsToDigest(digest, finalSections);
     finalContracts = validateSectionContracts(finalDigest, leadSignal);
     for (const sectionName of Object.keys(finalContracts.sectionContracts)) {
+      if (carried && sectionName in carried.debug) continue;
       if (!rewrittenSections.includes(sectionName)) rewrittenSections.push(sectionName);
     }
     rewriteReasons.push("Applied full deterministic fallback because partial repair still failed.");
@@ -771,12 +795,15 @@ export function applyEditorialWritingLayer(
   const sectionNames = Object.keys(finalContracts.sectionContracts);
   const sectionDebug = Object.fromEntries(
     sectionNames.map((sectionName) => {
-      const initial = initialContracts.sectionContracts[sectionName as keyof typeof initialContracts.sectionContracts];
+      const carriedSection = carried?.debug[sectionName as CarriedSectionName];
+      const initial =
+        carriedSection?.originalCheck ??
+        initialContracts.sectionContracts[sectionName as keyof typeof initialContracts.sectionContracts];
       const fallbackApplied = rewrittenSections.includes(sectionName);
       return [
         sectionName,
         {
-          llmText: sectionText(originalSections, sectionName),
+          llmText: carriedSection?.originalText ?? sectionText(originalSections, sectionName),
           finalText: sectionText(finalSections, sectionName),
           machineryLeakPass: initial.machineryLeakPass,
           ownershipPresencePass: initial.ownershipPresencePass,
@@ -819,8 +846,10 @@ export function applyEditorialWritingLayer(
       originalSectionTextPreview,
       finalSectionTextPreview,
       rewriteReasons,
-      finalContractPass: finalContracts.sectionContractViolations.length === 0,
-      sections: sectionDebug
+      // An empty Signal satisfies its own checks, so omissions count explicitly.
+      finalContractPass: finalContracts.sectionContractViolations.length === 0 && omittedCarriedSections.length === 0,
+      sections: sectionDebug,
+      ...(carried ? { carriedSections: carried.debug } : {})
     },
     resourceCardIntegrity
   };

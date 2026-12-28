@@ -218,6 +218,19 @@ function sentenceCount(value: string): number {
   return masked.split(/[.!?]+/).map((part) => part.trim()).filter(Boolean).length;
 }
 
+// Splits prose into whole sentences, using the same abbreviation list as
+// sentenceCount so "e.g. Figma" is not cut in two.
+export function splitSentences(value: string): string[] {
+  const sentences: string[] = [];
+  let joinNext = false;
+  for (const part of value.split(/(?<=[.!?]["”’)]?)\s+/).filter(Boolean)) {
+    if (joinNext) sentences[sentences.length - 1] += ` ${part}`;
+    else sentences.push(part);
+    joinNext = nonTerminalAbbreviations.some((abbreviation) => new RegExp(`\\b${abbreviation.replace(/\./g, "\\.")}\\.$`, "i").test(part));
+  }
+  return sentences;
+}
+
 function uniqueTerms(value: string): Set<string> {
   return new Set(
     value

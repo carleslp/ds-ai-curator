@@ -22,6 +22,7 @@ import {
   emptyEditorialBrief,
   type EditorialBrief
 } from "./editorialBrief.js";
+import { prepareCarriedSections, type CarriedSections } from "./carriedSections.js";
 import { validateSectionContracts, type SectionContractsDebug } from "./editorialContracts.js";
 import {
   applyEditorialWritingLayer,
@@ -791,7 +792,8 @@ function applyRepresentativeRenderingAssembly(
   leadSignal: CandidateSignal | null,
   narrativeExtraction: NarrativeExtraction,
   editorialBrief: EditorialBrief,
-  editorialRoles: EditorialRoleDebug
+  editorialRoles: EditorialRoleDebug,
+  carried?: CarriedSections
 ): { digest: Digest } & EditorialWritingLayerDebug {
   if (!representativeLeadEvidence) {
     return {
@@ -880,6 +882,15 @@ function applyRepresentativeRenderingAssembly(
       trend_summary: digest.trend_summary,
       editorsPick,
       resources: supportingResources,
+      // Without these, withEditorialSections() writes the three sections from
+      // templates (PR-41). Empty values are deliberate omissions.
+      ...(carried
+        ? {
+            theSignal: carried.theSignal,
+            supportingSignals: carried.supportingSignals,
+            nextWeekWatchlist: carried.nextWeekWatchlist
+          }
+        : {}),
       ...(leadSignal !== null ? { leadSignal } : {})
     },
     contexts,
@@ -887,7 +898,7 @@ function applyRepresentativeRenderingAssembly(
     editorialBrief
   );
 
-  return applyEditorialWritingLayer(assembledDigest, contexts, leadSignal);
+  return applyEditorialWritingLayer(assembledDigest, contexts, leadSignal, carried);
 }
 
 function applyLeadSignal(digest: Digest, leadSignal: CandidateSignal | null): Digest {
@@ -1297,7 +1308,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         leadSignal,
         narrativeExtraction,
         editorialBrief,
-        editorialRoles
+        editorialRoles,
+        ranked.provider === "gemini" ? prepareCarriedSections(ranked.digest) : undefined
       );
       learningRecommendation = dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, editorialAssembly.digest.editorsPick);
       const editorialDigest = applyLearningRecommendation(applyLeadSignal(editorialAssembly.digest, leadSignal), learningRecommendation);
@@ -1368,12 +1380,39 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         ? `${resourceRepairs.length} resource(s) had a field-level schema violation repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
         : "";
 
+      // A model-written section with nothing publishable left is missing from
+      // the issue (PR-41). That is not a clean run either.
+      const carriedDebug = Object.entries(editorialAssembly.editorialWritingLayer.carriedSections ?? {});
+      for (const [section, { status, originalCheck, removed }] of carriedDebug) {
+        if (status === "carried") continue;
+        const failedChecks = originalCheck.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
+        console.warn(
+          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...failedChecks].join("; ")}. ` +
+            `Removed: ${JSON.stringify(removed)}`
+        );
+      }
+      const omittedSections = carriedDebug.filter(([, { status }]) => status === "omitted").map(([section]) => section);
+      const omittedReason =
+        omittedSections.length > 0
+          ? `Section(s) omitted because the model's text failed the section contracts: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections.`
+          : "";
+      // Sections the writing layer replaced with a template on this live run.
+      // supportingResources is left out: its "repair" is the same clean-up
+      // every card gets, not a substitution. So is an omitted Editor's Pick.
+      const templatedSections = editorialAssembly.editorialWritingLayer.templatedSections.filter(
+        (section) => section !== "supportingResources" && !(section === "editorsPick" && !editorialAssembly.digest.editorsPick)
+      );
+
       return {
         digest: editorialDigest,
         mode: ranked.provider === "openAI" ? "liveOpenAI" : "liveGemini",
         hasOpenAIKey,
         hasGeminiKey,
-        ...synthesisDebug(hadPartialRepair, partialRepairReason),
+        ...synthesisDebug(
+          hadPartialRepair || omittedSections.length > 0,
+          [partialRepairReason, omittedReason].filter(Boolean).join(" "),
+          templatedSections
+        ),
         thesisEngineEnabled,
         thesisLedgerEnabled,
         thesisLedgerEntryCount: liveLedgerPreview.totalEntries,
