@@ -135,6 +135,8 @@ assert.ok(classifyCandidateTopics(tokenGovernance).designSystemTopics.includes("
 assert.equal(evaluateEditorialQualification(tokenGovernance).qualificationDecision, "qualified");
 
 // PR-93G: keyword density must not fill the shortlist ahead of recent items.
+// The 60-day window (PR-106) is opened so that this still tests the ranking.
+process.env.CURATOR_MAX_AGE_DAYS = "730";
 const denseSnippet =
   "Design systems, component library, design tokens, Storybook and Figma guide: governance, accessibility, documentation, docs, workflow, testing, migration, API, tokens, React, code, schema, metadata, architecture, examples, checklist and case study.";
 const oldDenseGuide = { title: "The complete design system guide", snippet: denseSnippet, source: "Medium Design Systems", days: 700, sourceScore: 5 };

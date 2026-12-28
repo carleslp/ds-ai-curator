@@ -194,6 +194,19 @@ assert.equal(strict.candidates.length, 1, "Only the genuinely dated item survive
 assert.equal(strict.pipelineCounts.datelessDroppedCount, 3);
 assert.equal(finalizeCandidates(mixed).candidates.length, 4, "Default (no flag, no env) lets dateless items through.");
 
+// PR-106: a weekly issue takes dated items from the last 60 days, or
+// CURATOR_MAX_AGE_DAYS. What is dropped for age is counted.
+const aged = [mk(1, daysFromNow(-59)), mk(2, daysFromNow(-61)), mk(3, daysFromNow(-297)), mk(4, "")];
+const numbers = (items: typeof aged) => finalizeCandidates(items).candidates.map(({ url }) => Number(url.split("/").pop())).sort();
+assert.deepEqual(numbers(aged), [1, 4], "61 and 297 days is too old; a dateless item is judged by the dateless rule only.");
+const agedCounts = finalizeCandidates(aged, { allowDateless: false }).pipelineCounts;
+assert.deepEqual([agedCounts.staleDroppedCount, agedCounts.datelessDroppedCount, agedCounts.englishAndRecentCount], [2, 1, 1]);
+for (const [value, expected] of [["365", [1, 2, 3, 4]], ["30", [4]], ["", [1, 4]], ["0", [1, 4]], ["-5", [1, 4]], ["two weeks", [1, 4]]] as const) {
+  process.env.CURATOR_MAX_AGE_DAYS = value;
+  assert.deepEqual(numbers(aged), expected, `CURATOR_MAX_AGE_DAYS="${value}"`);
+}
+delete process.env.CURATOR_MAX_AGE_DAYS;
+
 // PR-48: per-source success counts VALID items, not raw links.
 const feedSrc = { name: "F", kind: "rss" } as never;
 const htmlSrc = { name: "H", kind: "html" } as never;

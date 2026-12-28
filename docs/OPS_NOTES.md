@@ -35,6 +35,7 @@ export const config = { maxDuration: 300 };
 |---|---|---|
 | `RELEVANCE_JUDGE` | `off`, `shadow`, `enforce` | `shadow` |
 | `BODY_FETCH_BUDGET_MS` | milliseconds | `12000` |
+| `CURATOR_MAX_AGE_DAYS` | days; older dated items are dropped | `60` |
 | `GEMINI_API_KEY` | required by the judge | none |
 
 - `off`: no judge call and no body fetch.
@@ -51,4 +52,5 @@ A redeploy is needed for a changed value to take effect.
 - `editorialSelection[].articleEvidence`: `true` when a judge verdict replaced the teaser checks for that item.
 - `judge.emptySelection`: present only when selection returned nothing although the judge had kept something. It lists those items, the one that can go out as the only item, and why the others cannot. In shadow mode it only reports.
 - `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
+- `pipelineCounts.staleDroppedCount`: dated items dropped for being older than `CURATOR_MAX_AGE_DAYS`. Items without a date are not affected.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.

@@ -64,6 +64,8 @@ export type PipelineCounts = {
   // future. They are treated as dateless; whether they pass is a flag.
   datelessCount?: number;
   datelessDroppedCount?: number;
+  // Dated items older than the age window (CURATOR_MAX_AGE_DAYS).
+  staleDroppedCount?: number;
   // Ranked candidates removed by the per-source-family cap, before the global cap.
   familyCappedCount?: number;
 };
@@ -823,16 +825,26 @@ export function datelessAllowedByDefault(): boolean {
   return process.env.CURATOR_ALLOW_DATELESS?.trim().toLowerCase() !== "false";
 }
 
+export const defaultMaxAgeDays = 60;
+
+// The oldest a dated item may be. Recommended Reading draws on the same pool,
+// so the window applies to it too.
+export function maxAgeDaysFromEnv(): number {
+  const days = Number(process.env.CURATOR_MAX_AGE_DAYS);
+  return Number.isFinite(days) && days > 0 ? days : defaultMaxAgeDays;
+}
+
 export function isRecentEnough(
   candidate: Pick<CandidateResource, "published_date">,
-  allowDateless: boolean = datelessAllowedByDefault()
+  allowDateless: boolean = datelessAllowedByDefault(),
+  maxAgeDays: number = maxAgeDaysFromEnv()
 ): boolean {
   const published = trustedPublishedTime(candidate.published_date);
   if (published === undefined) {
     return allowDateless;
   }
 
-  return (Date.now() - published) / msPerDay <= 730;
+  return (Date.now() - published) / msPerDay <= maxAgeDays;
 }
 
 // Sources that are really one publisher queried several ways share a family.
@@ -908,6 +920,7 @@ export function finalizeCandidates(
   const allowDateless = options.allowDateless ?? datelessAllowedByDefault();
   const english = plausibleCandidates.filter(isProbablyEnglish);
   const datelessCount = english.filter((candidate) => trustedPublishedTime(candidate.published_date) === undefined).length;
+  const staleDroppedCount = english.filter((candidate) => !isRecentEnough(candidate, true)).length;
   const englishAndRecent = english.filter((candidate) => isRecentEnough(candidate, allowDateless));
 
   const ranked = englishAndRecent
@@ -934,6 +947,7 @@ export function finalizeCandidates(
       finalCount: finalized.length,
       datelessCount,
       datelessDroppedCount: allowDateless ? 0 : datelessCount,
+      staleDroppedCount,
       familyCappedCount: ranked.length - familyCapped.length
     }
   };
@@ -1028,7 +1042,8 @@ export async function collectCandidatesWithDiagnostics(): Promise<CandidateColle
     `Collection pipeline: ${pipelineCounts.rawCount} raw -> ${pipelineCounts.dedupedCount} deduped -> ` +
       `${pipelineCounts.plausibleCount} plausible (${droppedArtifacts.length} scraping artifact(s) dropped) -> ` +
       `${pipelineCounts.englishAndRecentCount} English/recent -> ${pipelineCounts.finalCount} final (capped at ${maxCandidates}). ` +
-      `Dateless items: ${pipelineCounts.datelessCount ?? 0} (${pipelineCounts.datelessDroppedCount ?? 0} dropped).`
+      `Dateless items: ${pipelineCounts.datelessCount ?? 0} (${pipelineCounts.datelessDroppedCount ?? 0} dropped). ` +
+      `Older than ${maxAgeDaysFromEnv()} days: ${pipelineCounts.staleDroppedCount ?? 0} dropped.`
   );
 
   if (droppedArtifacts.length > 0) {

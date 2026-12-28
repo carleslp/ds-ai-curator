@@ -20,7 +20,7 @@ globalThis.fetch = async (input: string | URL | Request) => {
   <entry>
     <title>v10.5.0-alpha.7</title>
     <link rel="alternate" href="${sourceUrl}/release/v10.5.0-alpha.7" />
-    <updated>2026-06-25T10:00:00Z</updated>
+    <updated>${new Date(Date.now() - 864e5).toISOString()}</updated>
     <content type="html"><![CDATA[${releaseHtml}]]></content>
   </entry>
 </feed>`;
@@ -128,7 +128,7 @@ globalThis.fetch = async (input: string | URL | Request) => {
   <entry>
     <title>v10.5.0-alpha.8</title>
     <link rel="alternate" href="${sourceUrl}/release/v10.5.0-alpha.8" />
-    <updated>2026-06-25T11:00:00Z</updated>
+    <updated>${new Date(Date.now() - 864e5).toISOString()}</updated>
     <content type="html"><![CDATA[
       <h2>What's Changed</h2>
       <ul>
