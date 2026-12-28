@@ -88,8 +88,7 @@ const htmlWithLearningRecommendation = renderEmail({
     estimatedMinutes: 12,
     readerGain: "A clearer mental model for how the shift changes Design System practice.",
     whyRecommended: "It teaches the thesis instead of merely proving that it is true.",
-    confidence: 0.86,
-    relationshipToThesis: "Explains why AI-ready component docs matter."
+    confidence: 0.86
   }
 });
 

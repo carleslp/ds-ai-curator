@@ -5,7 +5,7 @@ import type { EditorialRoleAssignment, EditorialRoleDebug, EditorialRoleFit } fr
 import type { EditorialSelectionDecision } from "./editorialSelection.js";
 import type { CandidateSignal, SignalEvidence } from "./editorialThesis.js";
 import { machineryTermsIn } from "./editorialContracts.js";
-import { cleanText, decodeHtmlEntities, stripHtmlTags, truncateText, lowercaseFirst } from "./textUtils.js";
+import { cleanText, decodeHtmlEntities, stripHtmlTags, lowercaseFirst } from "./textUtils.js";
 
 export type LearningRecommendation = {
   title: string;
@@ -17,7 +17,6 @@ export type LearningRecommendation = {
   readerGain: string;
   whyRecommended: string;
   confidence: number;
-  relationshipToThesis: string;
 };
 
 export type LearningRecommendationDebug = {
@@ -736,7 +735,6 @@ async function selectRoleBasedRecommendation(
       avoidPenalty: 0,
       reasons: [`the fetched article ${best.reason}`, best.survivor.teachingFit.reason]
     },
-    input,
     best.whyWorthYourTime,
     best.readerTakeaway
   );
@@ -756,7 +754,6 @@ async function selectRoleBasedRecommendation(
           avoidPenalty: 0,
           reasons: [`the fetched article ${runnerUp.reason}`, runnerUp.survivor.teachingFit.reason]
         },
-        input,
         runnerUp.whyWorthYourTime,
         runnerUp.readerTakeaway
       )
@@ -846,11 +843,6 @@ function scoreCandidate(candidate: CandidateResource, thesisTerms: Set<string>):
     avoidPenalty,
     reasons
   };
-}
-
-function relationshipToThesisFor(candidate: CandidateResource, input: LearningRecommendationInput): string {
-  const thesis = input.editorialBrief.thesis || input.thesis?.claim || "this week's thesis";
-  return truncateText(`${candidate.title} helps unpack the practical meaning of ${lowercaseFirst(thesis)}`, 180);
 }
 
 // A sentence opening with a bare conversational reply ("Not really, but...",
@@ -965,7 +957,6 @@ function writeReaderTakeaway(body: string, alreadyUsedSentence: string | null): 
 
 function recommendationFor(
   scored: ScoredLearningCandidate,
-  input: LearningRecommendationInput,
   whyWorthYourTime: string,
   readerTakeaway: string
 ): LearningRecommendation {
@@ -979,8 +970,7 @@ function recommendationFor(
     estimatedMinutes: estimateMinutes(scored.candidate, format),
     readerGain: readerTakeaway,
     whyRecommended: whyWorthYourTime,
-    confidence: Math.max(0.5, Math.min(0.95, Math.round((scored.score / 100) * 100) / 100)),
-    relationshipToThesis: relationshipToThesisFor(scored.candidate, input)
+    confidence: Math.max(0.5, Math.min(0.95, Math.round((scored.score / 100) * 100) / 100))
   };
 }
 
@@ -1033,7 +1023,7 @@ export async function selectLearningRecommendation(
   // Legacy path (no editorial roles, so no Stage 2 body fetch). Without a body
   // there is nothing to write either field from, so both are honestly omitted
   // rather than templated.
-  const recommendation = recommendationFor(best, input, "", "");
+  const recommendation = recommendationFor(best, "", "");
 
   return baseLearningDebug({
     recommendation,

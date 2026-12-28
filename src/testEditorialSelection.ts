@@ -307,6 +307,9 @@ assert.ok(
   !/no qualified resources were available/i.test(roleLearningRecommendation.nullReason),
   "Learning Recommendation should not claim no qualified resources were available when a Teaching candidate exists."
 );
+// PR-135: no stock sentence glued together from the title and the thesis.
+assert.doesNotMatch(JSON.stringify(roleLearningRecommendation), /helps unpack the practical meaning/);
+
 // PR-130: Recommended Reading needs an article the judge verified, a real title,
 // a teaser and a reason to read. Without them it is omitted, with the reason.
 const essayUrl = "https://medium.com/design-systems/who-are-we-writing-for-now";
