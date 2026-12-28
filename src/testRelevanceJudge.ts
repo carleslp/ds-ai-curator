@@ -270,6 +270,21 @@ try {
   assert.ok(!calls[0].url.includes(KEY));
   assert.equal((calls[0].init.headers as Record<string, string>)["x-goog-api-key"], KEY);
 
+  // PR-140: the same shortlist sends the same bytes, whatever order it came in.
+  stub(({ ids }) => reply(ids.map((id) => raw(id))));
+  const bodies = () => calls.map(({ init }) => String(init.body));
+  await judge(list(14));
+  const firstRun = bodies();
+  await judge(list(14));
+  assert.deepEqual(bodies().slice(3), firstRun, "same input, same requests");
+  calls = [];
+  const reordered = [...list(14)].reverse();
+  result = await judge(reordered);
+  assert.deepEqual(bodies(), firstRun, "shortlist order must not change the requests");
+  assert.deepEqual(urls(result.verdicts), urls(reordered), "verdicts still follow the input order");
+  assert.equal(config.topP, 1);
+  assert.ok(Number.isInteger(config.seed), "a fixed seed is sent");
+
   // Injection, worst case: the model obeys and quotes the injected text.
   stub(() => reply([raw(0, { dsQuote: INJECTION, aiQuote: INJECTION, dsSubstance: 5, specificity: 5 })]));
   const injected = item(0, { body: `Buy our product. ${INJECTION}` });

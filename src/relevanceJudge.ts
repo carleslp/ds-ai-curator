@@ -393,6 +393,32 @@ const responseSchema = {
   }
 };
 
+// The same shortlist must produce the same bytes, or two runs are not asking the
+// same question. The Gemini API documents temperature, topP and seed as fields of
+// generationConfig, and calls a fixed seed "best effort": answers can still
+// differ. (From the API reference; not checked with a real request.)
+const judgeSeed = 140;
+
+export function buildJudgeRequestBody(items: readonly JudgeItem[]): string {
+  return JSON.stringify({
+    contents: [{ parts: [{ text: buildJudgePrompt(items) }] }],
+    generationConfig: {
+      temperature: 0,
+      topP: 1,
+      seed: judgeSeed,
+      responseMimeType: "application/json",
+      responseSchema,
+      // 2.5 Flash thinks by default; that latency does not fit the budget.
+      thinkingConfig: { thinkingBudget: 0 }
+    }
+  });
+}
+
+// By code unit, not by locale, so the order is the same on every machine.
+function byUrl(a: JudgeItem, b: JudgeItem): number {
+  return a.url < b.url ? -1 : a.url > b.url ? 1 : 0;
+}
+
 async function geminiVerdictText(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<string> {
   if (forceGeminiFail()) {
     throw new Error(forcedGeminiFailureMessage);
@@ -402,16 +428,7 @@ async function geminiVerdictText(items: readonly JudgeItem[], apiKey: string, si
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildJudgePrompt(items) }] }],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: "application/json",
-          responseSchema,
-          // 2.5 Flash thinks by default; that latency does not fit the budget.
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      })
+      body: buildJudgeRequestBody(items)
     },
     { signal }
   );
@@ -521,14 +538,18 @@ export async function judgeCandidates(
   const budgetMs = opts.timeBudgetMs && opts.timeBudgetMs > 0 ? opts.timeBudgetMs : defaultJudgeBudgetMs;
   const chunkSize = Math.min(maxItemsPerChunk, Math.max(1, Math.floor(opts.chunkSize ?? maxItemsPerChunk) || 1));
 
+  // Sorted before chunking: the shortlist's own order shifts with scores and
+  // feed order, and would move an item between chunks. Verdicts are returned in
+  // input order.
+  const sorted = [...items].sort(byUrl);
   const chunks: JudgeItem[][] = [];
-  for (let start = 0; start < items.length; start += chunkSize) {
-    chunks.push(items.slice(start, start + chunkSize));
+  for (let start = 0; start < sorted.length; start += chunkSize) {
+    chunks.push(sorted.slice(start, start + chunkSize));
   }
 
   const failures: string[] = [];
   let chunksFailed = 0;
-  let verdicts: JudgeVerdict[] = [];
+  const verdictByItem = new Map<JudgeItem, JudgeVerdict>();
   const chunkProviders: (JudgeProvider | null)[] = chunks.map(() => null);
 
   if (chunks.length > 0 && !apiKey) {
@@ -555,7 +576,9 @@ export async function judgeCandidates(
     for (const [index, result] of settled.entries()) {
       if (result.status === "fulfilled") {
         chunkProviders[index] = result.value.provider;
-        verdicts = verdicts.concat(result.value.verdicts.filter((verdict) => verdict !== undefined));
+        result.value.verdicts.forEach((verdict, position) => {
+          if (verdict) verdictByItem.set(chunks[index][position], verdict);
+        });
       } else {
         chunksFailed += 1;
         const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
@@ -564,6 +587,7 @@ export async function judgeCandidates(
     }
   }
 
+  const verdicts = items.flatMap((item) => verdictByItem.get(item) ?? []);
   const itemsUnjudged = items.length - verdicts.length;
   if (itemsUnjudged > 0 && chunksFailed === 0) {
     failures.push("response omitted or malformed some verdicts");
