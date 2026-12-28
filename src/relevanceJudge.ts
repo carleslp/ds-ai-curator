@@ -3,7 +3,7 @@ import type { EmptySelectionDebug } from "./emptySelectionGuard.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import type { ShortlistedCandidate } from "./shortlistBodies.js";
 import { callGroqJson, fetchWithSingleRetry, redactApiKey, redactGroqSecrets } from "./rankAndSummarize.js";
-import { groqApiKey, groqModel } from "./groqConfig.js";
+import { forceGeminiFail, forcedGeminiFailureMessage, groqApiKey, groqModel } from "./groqConfig.js";
 
 // Content-based relevance judge. Everything it returns is DEBUG-ONLY: verdicts,
 // scores, quotes and reasons are internal vocabulary and must never be rendered
@@ -368,6 +368,9 @@ const responseSchema = {
 };
 
 async function geminiVerdictText(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<string> {
+  if (forceGeminiFail()) {
+    throw new Error(forcedGeminiFailureMessage);
+  }
   const { response, retried } = await fetchWithSingleRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${judgeModel}:generateContent`,
     {

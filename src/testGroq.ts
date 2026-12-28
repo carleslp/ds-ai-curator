@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { getDailyDigest } from "./digestService.js";
 import { buildDebugResponse } from "./digestResponse.js";
+import { forceGeminiFail } from "./groqConfig.js";
 import { judgeCandidates, type JudgeItem } from "./relevanceJudge.js";
 
 // PR-115: Groq as an optional failover for the ranking step. The real pipeline
@@ -103,6 +104,7 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown; headers?: un
   return items.length > 0 ? new Response(`<rss>${items.join("")}</rss>`) : new Response("", { status: 404 });
 }) as typeof fetch;
 
+const pipelineFetch = globalThis.fetch;
 const logged: string[] = [];
 console.log = (...args: unknown[]) => void logged.push(args.join(" "));
 console.warn = (...args: unknown[]) => void logged.push(args.join(" "));
@@ -365,5 +367,48 @@ const slowGroq = judgeNow([judgeItem(0)], { timeBudgetMs: 30 });
 judgeGroq = () => new Response("late", { status: 500 });
 judged = await slowGroq;
 assert.ok(judged.telemetry.durationMs < 2000);
+
+
+// --- PR-117: FORCE_GEMINI_FAIL proves failover without a real outage ---
+
+assert.equal(forceGeminiFail({ FORCE_GEMINI_FAIL: "1" }), true);
+assert.equal(forceGeminiFail({ FORCE_GEMINI_FAIL: "1", NODE_ENV: "development" }), true);
+assert.equal(forceGeminiFail({ FORCE_GEMINI_FAIL: "1", NODE_ENV: "production" }), false, "ignored in production");
+assert.equal(forceGeminiFail({ FORCE_GEMINI_FAIL: "1", NODE_ENV: "production", ALLOW_FORCE_GEMINI_FAIL: "1" }), true);
+assert.equal(forceGeminiFail({ NODE_ENV: "development" }), false);
+assert.equal(forceGeminiFail({ FORCE_GEMINI_FAIL: "true" }), false, "only the exact value 1");
+
+// Judge: Gemini is never contacted, Groq judges the chunk.
+process.env.GROQ_API_KEY = GROQ_KEY;
+process.env.FORCE_GEMINI_FAIL = "1";
+judgeGemini = (prompt) => geminiReply(JSON.stringify(idsIn(prompt).map((id) => verdictEntry(id))));
+judgeGroq = (prompt) => groqVerdicts(prompt);
+judged = await judgeNow([judgeItem(0)]);
+assert.equal(judgeGeminiCalls, 0);
+assert.deepEqual(judged.telemetry.chunkProviders, ["groq"]);
+
+// Whole pipeline: the forced Gemini failure is recorded like a real one.
+geminiMode = "ok";
+globalThis.fetch = pipelineFetch;
+process.env.GEMINI_API_KEY = GEMINI_KEY;
+groqAnswer = (prompt) => groqReply(rankReply(prompt));
+const forced = await run();
+assert.equal(geminiCalls, 0, "forced failure sends no Gemini request");
+assert.equal(forced.result.providerUsed, "groq");
+assert.equal(forced.result.synthesisMode, "providerFallback");
+assert.match(forced.result.providerFailures[0].error, /forced by FORCE_GEMINI_FAIL/);
+assert.deepEqual(forced.result.providerAttempts.map(({ provider, status }) => `${provider}:${status}`), ["gemini:failed", "groq:success"]);
+
+// In production the flag is ignored: Gemini answers and Groq stays idle.
+process.env.NODE_ENV = "production";
+const ignored = await run();
+assert.equal(ignored.result.providerUsed, "gemini");
+assert.equal(groqCalls.length, 0);
+process.env.ALLOW_FORCE_GEMINI_FAIL = "1";
+const allowed = await run();
+assert.equal(allowed.result.providerUsed, "groq");
+delete process.env.ALLOW_FORCE_GEMINI_FAIL;
+delete process.env.NODE_ENV;
+delete process.env.FORCE_GEMINI_FAIL;
 
 process.stdout.write("Groq failover tests passed.\n");

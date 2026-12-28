@@ -5,7 +5,7 @@ import { withEditorialSections } from "./editorial.js";
 import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
-import { groqApiKey, groqEndpoint, groqModel } from "./groqConfig.js";
+import { forceGeminiFail, forcedGeminiFailureMessage, groqApiKey, groqEndpoint, groqModel } from "./groqConfig.js";
 import { cleanText } from "./textUtils.js";
 
 export type ProviderName = "openAI" | "gemini" | "groq";
@@ -1002,6 +1002,9 @@ export async function rankAndSummarizeWithGemini(
 
   if (!apiKey) {
     throw new Error("Missing GEMINI_API_KEY environment variable.");
+  }
+  if (forceGeminiFail()) {
+    throw new Error(forcedGeminiFailureMessage);
   }
 
   let fetched: { response: Response; retried: boolean };
