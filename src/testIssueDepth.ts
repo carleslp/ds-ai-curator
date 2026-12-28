@@ -131,6 +131,25 @@ assert.equal(issue.pick, bradFrost.source);
 assert.equal(issue.result.editorialSelection.find(({ url }) => url === bradFrost.url)?.sourceCategory, "Official", "only the Pick check reads the declared category");
 assert.notEqual(recent.pick, github.source);
 
+// --- Pick from the next article (PR-120) ---
+
+// GitHub Blog leads this issue and is refused, so the next article is tried. The
+// refused lead stays, as the first card.
+assert.equal(recent.result.leadSignal?.resourceUrl, github.url);
+assert.equal(recent.pick, sidebar.source);
+assert.equal(recent.others[0], github.source);
+const pickCard = recent.result.digest.editorsPick!;
+assert.equal(pickCard.title, sidebar.title, "the Pick is not described with the lead's title or claim");
+assert.equal(pickCard.summary, "What Sidebar found about AI agents.");
+assert.ok(!pickCard.why_selected?.includes(github.title));
+
+// With no other article to try, there is still no Pick.
+omitted = [sidebar.title, bradFrost.title, sparkbox.title];
+const refused = await run();
+assert.equal(refused.pick, null);
+assert.deepEqual(refused.others, [github.source]);
+omitted = [];
+
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);
 report("Issue depth test passed.");

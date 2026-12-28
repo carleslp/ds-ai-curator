@@ -858,16 +858,22 @@ function applyRepresentativeRenderingAssembly(
   const isPublished = (evidence: SignalEvidence) => resourceForEvidence(evidence) !== null;
   const representativeLeadEvidence = isPublished(plannedLeadEvidence) ? plannedLeadEvidence : null;
   const representativeSupportingEvidence = plannedSupportingEvidence.filter(isPublished);
-  // These two sentences describe the lead item and become the Pick's summary.
-  // With the lead left out, the Pick is another item and keeps its own summary.
-  const narrativeExtraction = representativeLeadEvidence ? plannedNarrative : { ...plannedNarrative, leadProof: "" };
-  const editorialBrief = representativeLeadEvidence ? plannedBrief : { ...plannedBrief, leadEvidence: "" };
 
   const leadCandidate = (representativeLeadEvidence && resourceForEvidence(representativeLeadEvidence)) ?? digest.editorsPick;
-  const leadQualifies = Boolean(leadCandidate) && qualifiesAsEditorsPick(leadCandidate as Resource, decisionMap, editorialRoles);
-  // Omit (null) when nothing qualifies as a lead reading — the section
+  // The lead first, then the other articles in order, all held to the same
+  // check. Omit (null) when nothing qualifies as a lead reading — the section
   // disappears rather than featuring a release note or a pure proof artifact.
-  const editorsPick = leadQualifies ? leadCandidate : null;
+  const editorsPick =
+    [leadCandidate, ...representativeSupportingEvidence.map(resourceForEvidence)].find(
+      (resource) => resource && qualifiesAsEditorsPick(resource, decisionMap, editorialRoles)
+    ) ?? null;
+  const leadQualifies = Boolean(leadCandidate) && editorsPick === leadCandidate;
+
+  // The lead's title, source and claim are written into the Pick's card. When
+  // the Pick is another item, it keeps its own.
+  const cardLead = leadQualifies || !editorsPick ? representativeLeadEvidence : null;
+  const narrativeExtraction = cardLead ? plannedNarrative : { ...plannedNarrative, leadProof: "" };
+  const editorialBrief = cardLead ? plannedBrief : { ...plannedBrief, leadEvidence: "" };
 
   const supportingResources: Resource[] = [];
   const seenUrls = new Set<string>();
@@ -923,7 +929,7 @@ function applyRepresentativeRenderingAssembly(
 
   const contexts = buildEditorialContexts({
     leadSignal,
-    representativeLeadEvidence,
+    representativeLeadEvidence: cardLead,
     representativeSupportingEvidence,
     editorsPick,
     resources: supportingResources
