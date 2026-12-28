@@ -643,32 +643,33 @@ function assertSelectedFromCandidates(resources: RepairedRankedResource[], candi
     "qa automation",
     "accessibility automation"
   ];
-  const lowQuality = resources.filter(
-    (resource) => {
-      const text = `${resource.title} ${resource.source} ${resource.url} ${resource.summary} ${
-        resource.design_system_angle
-      } ${resource.directDesignSystemEvidence}`.toLowerCase();
-      const isReleaseNote = /(^|\s)(changelog|release notes?|releases?)(\s|$)/i.test(
-        `${resource.title} ${resource.source} ${resource.url}`
-      );
-      const relevantStorybookRelease =
-        isReleaseNote &&
-        text.includes("storybook") &&
-        storybookReleaseSignals.some((signal) => text.includes(signal));
+  // Why each resource is refused, for the error text only (PR-125).
+  const lowQuality = resources.flatMap((resource) => {
+    const text = `${resource.title} ${resource.source} ${resource.url} ${resource.summary} ${
+      resource.design_system_angle
+    } ${resource.directDesignSystemEvidence}`.toLowerCase();
+    const isReleaseNote = /(^|\s)(changelog|release notes?|releases?)(\s|$)/i.test(
+      `${resource.title} ${resource.source} ${resource.url}`
+    );
+    const relevantStorybookRelease =
+      isReleaseNote &&
+      text.includes("storybook") &&
+      storybookReleaseSignals.some((signal) => text.includes(signal));
+    const isDuplicate =
+      normalizedTitles.filter((title) => title === resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()).length > 1;
 
-      return (
-        resource.relevance_score < 4 ||
-        resource.worth_your_time_score < 4 ||
-        resource.directDesignSystemEvidence.trim().length === 0 ||
-        !aiEvidenceForText(text) ||
-        !designSystemEvidenceForText(text) ||
-        maturityLevelForText(text) === "basic" ||
-        (isReleaseNote && !relevantStorybookRelease) ||
-        normalizedTitles.filter((title) => title === resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())
-          .length > 1
-      );
-    }
-  );
+    const reasons = [
+      resource.relevance_score < 4 && `relevance_score=${resource.relevance_score}<4`,
+      resource.worth_your_time_score < 4 && `worth_your_time_score=${resource.worth_your_time_score}<4`,
+      resource.directDesignSystemEvidence.trim().length === 0 && "empty directDesignSystemEvidence",
+      !aiEvidenceForText(text) && "no AI evidence",
+      !designSystemEvidenceForText(text) && "no Design System evidence",
+      maturityLevelForText(text) === "basic" && "reads as beginner content",
+      isReleaseNote && !relevantStorybookRelease && "release note without a relevant Storybook signal",
+      isDuplicate && "duplicate title"
+    ].filter((reason) => reason !== false);
+    return reasons.length > 0 ? [{ title: resource.title, reasons }] : [];
+  });
 
   if (invalid.length > 0) {
     throw new Error(`LLM selected URLs not present in candidates: ${invalid.map((item) => item.url).join(", ")}`);
@@ -676,7 +677,9 @@ function assertSelectedFromCandidates(resources: RepairedRankedResource[], candi
 
   if (lowQuality.length > 0) {
     throw new Error(
-      `LLM selected resources below editorial threshold: ${lowQuality.map((item) => item.title).join(", ")}`
+      `LLM selected resources below editorial threshold: ${lowQuality
+        .map(({ title, reasons }) => `${title} (${reasons.join("; ")})`)
+        .join(", ")}`
     );
   }
 }

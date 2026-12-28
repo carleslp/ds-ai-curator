@@ -214,6 +214,26 @@ try {
     assert.equal(digest.resources[0].published_date, sourceDate);
     assert.deepEqual(resourceRepairs, [], "an ignored field cannot mark the run as repaired");
   }
+
+  // PR-125: a refused resource says which conditions it failed.
+  const answerWith = (...resources: object[]) => {
+    const text = JSON.stringify({ ...mockedDigest, resources });
+    globalThis.fetch = (async () => Response.json({ candidates: [{ content: { parts: [{ text }] } }] })) as typeof fetch;
+  };
+  const essay = {
+    ...mockedDigest.resources[0],
+    title: "How to prevent drift in your Design System",
+    summary: "Where drift starts.",
+    design_system_angle: "Design system maintenance.",
+    directDesignSystemEvidence: "The design system drifts from its code."
+  };
+  const essayInput = { ...fixtures[1], title: essay.title };
+  answerWith({ ...essay, relevance_score: 2 }, { ...essay, title: "Tokens 101 for a design system" });
+  await assert.rejects(rankAndSummarizeWithGemini([essayInput]), ({ message }: Error) => {
+    assert.ok(message.includes(`${essay.title} (relevance_score=2<4; no AI evidence)`), message);
+    assert.ok(message.includes("Tokens 101 for a design system (no AI evidence; reads as beginner content)"), message);
+    return true;
+  });
 } finally {
   globalThis.fetch = realFetch;
   if (realKey === undefined) delete process.env.GEMINI_API_KEY;
