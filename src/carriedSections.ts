@@ -85,7 +85,7 @@ const citingVerbs = "warns|argues|says|reports|notes|shows|writes|explains|descr
 // Source names such as Cursor, Sidebar and Figma are also products or ordinary
 // words, so a name on its own is not a citation. Case matters for the same
 // reason: "a sidebar article" is not the newsletter.
-function citesSource(text: string, source: string): boolean {
+export function citesSource(text: string, source: string): boolean {
   const name = `(?<![\\p{L}\\p{N}])${escaped(source)}(?![\\p{L}\\p{N}])`;
   return [
     `${name}(?:['’]s)?\\s+(?:\\p{L}+\\s+)?(?:${pieceWords})\\b`,

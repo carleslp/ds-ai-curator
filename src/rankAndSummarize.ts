@@ -1,11 +1,12 @@
 import OpenAI from "openai";
 import { z } from "zod";
+import { foreignName, sameName, titleBelongsTo } from "./cardIdentity.js";
 import { signalNeeds } from "./carriedSections.js";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
 import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
 import { hasEvidenceFormat } from "./editorialSelection.js";
-import type { Digest } from "./emailTemplate.js";
+import type { Digest, WithheldField } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
 import { forceGeminiFail, forcedGeminiFailureMessage, groqApiKey, groqEndpoint, groqModel } from "./groqConfig.js";
 import { cleanText } from "./textUtils.js";
@@ -176,7 +177,7 @@ const safeOmitFieldSet: ReadonlySet<string> = new Set(safeOmitFields);
 // merely empty) when that specific field is what failed validation.
 // Scores may be missing only on an article the judge read.
 type RepairedRankedResource = Omit<RankedResource, SafeOmitField | ScoreField> &
-  Partial<Pick<RankedResource, SafeOmitField | ScoreField>>;
+  Partial<Pick<RankedResource, SafeOmitField | ScoreField>> & { withheldFields?: WithheldField[] };
 type RepairedRankedDigest = Omit<RankedDigest, "resources"> & { resources: RepairedRankedResource[] };
 
 const TopLevelDigestSchema = RankedDigestSchema.omit({ resources: true });
@@ -657,6 +658,7 @@ function toPublicDigest(rankedDigest: RepairedRankedDigest, candidates: Candidat
       who_should_read: resource.who_should_read,
       estimated_reading_time: resource.estimated_reading_time,
       ignore_risk: cleanOptionalText(resource.ignore_risk),
+      ...(resource.withheldFields ? { withheldFields: resource.withheldFields } : {}),
       impact_score: resource.impact_score,
       affected_workflow_areas: resource.affected_workflow_areas,
       directDesignSystemEvidence: resource.directDesignSystemEvidence,
@@ -665,6 +667,80 @@ function toPublicDigest(rankedDigest: RepairedRankedDigest, candidates: Candidat
       worth_your_time_score: resource.worth_your_time_score
     }))
   });
+}
+
+// Positions in the model's own list, which still counts the resources dropped
+// before this point.
+function modelPositions({ rankedDigest, resourceDrops }: ParsedRankedDigest): number[] {
+  const alreadyDropped = new Set(resourceDrops.map(({ index }) => index));
+  return Array.from({ length: rankedDigest.resources.length + alreadyDropped.size }, (_item, index) => index).filter(
+    (index) => !alreadyDropped.has(index)
+  );
+}
+
+const identityCodes = ["not_this_article", "names_another_article"];
+
+// A card is about the article its URL names, so title and source come from that
+// candidate, never from the model. Text naming the publisher or author of
+// another article is taken out and left out. A card whose summary goes has
+// nothing left to say; `problems` holds the reason, by position, and
+// dropBelowThreshold() drops it.
+function bindToCandidates(
+  parsed: ParsedRankedDigest,
+  candidates: CandidateResource[]
+): { parsed: ParsedRankedDigest; problems: string[] } {
+  const positions = modelPositions(parsed);
+  const repairs = new Map(parsed.resourceRepairs.map((repair) => [repair.index, repair]));
+
+  const checked = parsed.rankedDigest.resources.map((resource, position) => {
+    const own = candidates.find(({ url }) => url === resource.url);
+    if (!own) return { resource, problem: "" };
+    const others = candidates.filter((candidate) => candidate !== own);
+    const index = positions[position];
+    const record = (field: "title" | "source" | WithheldField, zodCode: string) => {
+      const rawValue = String(resource[field] ?? "");
+      const detail = {
+        field: `resources.${index}.${field}`, zodCode, maxAllowed: null, actualLength: rawValue.length, rawValue,
+        resourceTitle: own.title, resourceSource: own.source, resourceUrl: own.url
+      };
+      const repair = repairs.get(index) ?? { index, title: own.title, url: own.url, repairedFields: [] };
+      repairs.set(index, { ...repair, title: own.title, repairedFields: [...repair.repairedFields, detail] });
+    };
+
+    const titleFits = titleBelongsTo(resource.title, own, others);
+    if (!titleFits) record("title", "not_this_article");
+    if (!sameName(resource.source, own.source)) record("source", "not_this_article");
+
+    const withheldFields = (["why_it_matters_to_our_team", "ignore_risk"] as const).filter((field) =>
+      foreignName(resource[field] ?? "", own, others)
+    );
+    for (const field of withheldFields) record(field, "names_another_article");
+
+    const named = foreignName(resource.summary, own, others);
+    const problem = named
+      ? `summary names "${named}", which belongs to another article` + (titleFits ? "" : `; the title given was "${resource.title}"`)
+      : "";
+    return {
+      resource: {
+        ...resource,
+        title: own.title,
+        source: own.source,
+        ...Object.fromEntries(withheldFields.map((field) => [field, ""])),
+        ...(withheldFields.length > 0 ? { withheldFields } : {})
+      },
+      problem
+    };
+  });
+
+  const resourceRepairs = [...repairs.values()].sort((a, b) => a.index - b.index);
+  const mismatches = resourceRepairs.flatMap(({ repairedFields }) => repairedFields.filter(({ zodCode }) => identityCodes.includes(zodCode)));
+  if (mismatches.length > 0) {
+    console.warn(`Card text did not match its article: ${JSON.stringify(mismatches)}`);
+  }
+  return {
+    parsed: { ...parsed, rankedDigest: { ...parsed.rankedDigest, resources: checked.map(({ resource }) => resource) }, resourceRepairs },
+    problems: checked.map(({ problem }) => problem)
+  };
 }
 
 // For an article the judge read and kept on a verified quote, that replaces the
@@ -677,10 +753,11 @@ function toPublicDigest(rankedDigest: RepairedRankedDigest, candidates: Candidat
 // (PR-127). The answer is still thrown away when it cites a URL that was not in
 // the input, when nothing is left, or when the Signal rests on what was dropped.
 function dropBelowThreshold(
-  parsed: ParsedRankedDigest,
+  answer: ParsedRankedDigest,
   candidates: CandidateResource[],
   articleRead: ReadonlySet<string> = new Set()
 ): ParsedRankedDigest {
+  const { parsed, problems } = bindToCandidates(answer, candidates);
   const { resources, theSignal } = parsed.rankedDigest;
   const candidateByUrl = new Map(candidates.map((candidate) => [candidate.url, candidate]));
   const invalid = resources.filter((resource) => !candidateByUrl.has(resource.url));
@@ -702,7 +779,7 @@ function dropBelowThreshold(
     "qa automation",
     "accessibility automation"
   ];
-  const refusals = resources.map((resource) => {
+  const refusals = resources.map((resource, position) => {
     const text = `${resource.title} ${resource.source} ${resource.url} ${resource.summary} ${
       resource.design_system_angle
     } ${resource.directDesignSystemEvidence}`.toLowerCase();
@@ -720,6 +797,7 @@ function dropBelowThreshold(
     const needsAi = !wasRead || !candidate || hasEvidenceFormat(candidate);
 
     const reasons = [
+      problems[position] !== "" && problems[position],
       ...scoreFields.map((field) => !wasRead && !(Number(resource[field]) >= 4) && `${field}=${resource[field]}<4`),
       resource.directDesignSystemEvidence.trim().length === 0 && "empty directDesignSystemEvidence",
       needsAi && !aiEvidenceForText(text) && "no AI evidence",
@@ -742,11 +820,7 @@ function dropBelowThreshold(
   if (kept.length === 0) throw new Error(summary);
   if (signalNeeds(theSignal, kept, dropped)) throw new Error(`${summary}. theSignal rests on a dropped resource.`);
 
-  // Positions in the model's own list, which still counts earlier drops.
-  const alreadyDropped = new Set(parsed.resourceDrops.map(({ index }) => index));
-  const positions = Array.from({ length: resources.length + alreadyDropped.size }, (_item, index) => index).filter(
-    (index) => !alreadyDropped.has(index)
-  );
+  const positions = modelPositions(parsed);
   console.warn(`${summary}. Dropped; ${kept.length} resource(s) kept.`);
   return {
     rankedDigest: { ...parsed.rankedDigest, resources: kept },
@@ -755,7 +829,7 @@ function dropBelowThreshold(
       ...parsed.resourceDrops,
       ...resources.flatMap(({ title, url }, position) =>
         refusals[position]
-          ? [{ index: positions[position], title, url, reason: `Below editorial threshold: ${refusals[position]}.`, violations: [] }]
+          ? [{ index: positions[position], title, url, reason: `${problems[position] ? "Not about one article" : "Below editorial threshold"}: ${refusals[position]}.`, violations: [] }]
           : []
       )
     ]

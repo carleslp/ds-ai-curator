@@ -39,7 +39,12 @@ export type Resource = {
   // to "regenerate" them — there is nothing to regenerate from, and the
   // attempt was landing back on the same generic text anyway.
   isDeterministicFallback?: boolean;
+  // Text fields removed because they were about another article (PR-131). They
+  // stay empty: the writers that fill a missing field must not fill these.
+  withheldFields?: WithheldField[];
 };
+
+export type WithheldField = "why_it_matters_to_our_team" | "ignore_risk";
 
 export type Digest = {
   date: string;

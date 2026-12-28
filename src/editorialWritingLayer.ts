@@ -1,4 +1,4 @@
-import type { Digest, Resource } from "./emailTemplate.js";
+import type { Digest, Resource, WithheldField } from "./emailTemplate.js";
 import type {
   EditorialContexts,
   EditorsPickContext,
@@ -379,6 +379,8 @@ function safeReaderCopy(value: string | undefined, fallback: string): { value: s
   };
 }
 
+const unlessWithheld = (resource: Resource, field: WithheldField, value: string) => (resource.withheldFields?.includes(field) ? "" : value);
+
 function preview(value: string): string {
   return truncateText(cleanText(value), 220);
 }
@@ -476,7 +478,7 @@ export function writeEditorsPickSection(resource: Resource | null, context: Edit
     source,
     cleanSummary: summaryCopy.value,
     summary: summaryCopy.value,
-    why_it_matters_to_our_team: whyCopy.value,
+    why_it_matters_to_our_team: unlessWithheld(resource, "why_it_matters_to_our_team", whyCopy.value),
     why_selected: safeText(`${title} is the clearest concrete example of this week’s workflow shift.`),
     expected_impact_on_workflow: impactCopy.value
   };
@@ -574,8 +576,8 @@ function sanitizeResource(resource: Resource): Resource {
     summary: summary.value,
     why_selected: undefined,
     expected_impact_on_workflow: impact.value,
-    why_it_matters_to_our_team: whyItMatters.value,
-    ignore_risk: ignoreRisk.value
+    why_it_matters_to_our_team: unlessWithheld(resource, "why_it_matters_to_our_team", whyItMatters.value),
+    ignore_risk: unlessWithheld(resource, "ignore_risk", ignoreRisk.value)
   };
 
   return sanitized;

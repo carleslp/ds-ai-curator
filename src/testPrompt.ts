@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { CandidateResource } from "./collectCandidates.js";
+import { buildEditorialContexts } from "./editorialContexts.js";
 import {
   bannedTerms,
   futureLookingWords,
@@ -8,6 +9,8 @@ import {
   unsupportedIntensifiers,
   validateSectionContracts
 } from "./editorialContracts.js";
+import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
+import { renderEmail } from "./emailTemplate.js";
 import { buildPrompt, rankAndSummarizeWithGemini, rankAndSummarizeWithOpenAI } from "./rankAndSummarize.js";
 
 // PR-40: the model must be told what the section contracts reject. The prompt
@@ -228,8 +231,9 @@ try {
     directDesignSystemEvidence: "The design system drifts from its code."
   };
   const essayInput = { ...fixtures[1], title: essay.title };
-  answerWith({ ...essay, relevance_score: 2 }, { ...essay, title: "Tokens 101 for a design system" });
-  await assert.rejects(rankAndSummarizeWithGemini([essayInput]), ({ message }: Error) => {
+  const basicInput = { ...essayInput, title: "Tokens 101 for a design system", url: "https://example.com/tokens-101" };
+  answerWith({ ...essay, relevance_score: 2 }, { ...essay, title: basicInput.title, url: basicInput.url });
+  await assert.rejects(rankAndSummarizeWithGemini([essayInput, basicInput]), ({ message }: Error) => {
     assert.ok(message.includes(`${essay.title} (relevance_score=2<4; no AI evidence)`), message);
     assert.ok(message.includes("Tokens 101 for a design system (no AI evidence; reads as beginner content)"), message);
     return true;
@@ -251,9 +255,9 @@ try {
     answerWith(resource);
     await assert.rejects(rankAndSummarizeWithGemini([input], read), ({ message }: Error) => message.includes(`(${reason})`), reason);
   };
-  await refused({ ...unscored, title: "Tokens 101" }, essayInput, "reads as beginner content");
+  await refused({ ...unscored, title: "Tokens 101" }, { ...essayInput, title: "Tokens 101" }, "reads as beginner content");
   await refused(unscored, { ...essayInput, sourceCategory: "Research" }, "no AI evidence");
-  await refused({ ...unscored, title: "Release notes" }, essayInput, "release note without a relevant Storybook signal");
+  await refused({ ...unscored, title: "Release notes" }, { ...essayInput, title: "Release notes" }, "no AI evidence; release note without a relevant Storybook signal");
   await refused({ ...unscored, directDesignSystemEvidence: " " }, essayInput, "empty directDesignSystemEvidence");
   answerWith(unscored);
   await assert.rejects(rankAndSummarizeWithGemini([fixtures[0]], read), /not present in candidates/);
@@ -282,6 +286,67 @@ try {
   assert.equal((await rankAndSummarizeWithGemini(both)).resourceDrops.length, 1, "PR-122 cuts the second sentence later");
   answerWith(other, { ...essay, url: "https://example.com/invented" });
   await assert.rejects(rankAndSummarizeWithGemini(both), /not present in candidates/);
+
+  // PR-131: a card is about the one article its URL names. The summary was
+  // published on 2026-12-28 on the last card tested here, which was right. The
+  // Sparkbox article is made up, after a wrong source in liveRejections.json.
+  mockedDigest.theSignal = "Component contracts decide whether agents reuse a system.";
+  const frost: CandidateResource = {
+    ...fixtures[0], source: "Brad Frost", title: "Building design systems for an agentic future | Honest Design Talks",
+    url: "https://bradfrost.com/blog/post/building-design-systems-for-an-agentic-future/", snippet: "New episode.", cleanSummary: "New episode.", rawText: "New episode."
+  };
+  const sparkbox: CandidateResource = {
+    ...frost, source: "Sparkbox Foundry", title: "Putting AI & Design Systems to work", url: "https://sparkbox.com/foundry/putting-ai-to-work",
+    snippet: "By Jane Doe. A new article.", cleanSummary: "A new article.", rawText: "By Jane Doe. A new article."
+  };
+  const frostText = "Brad Frost outlines an 18-month initiative integrating generative tooling with the Eddie design system across twenty products.";
+  const { ignore_risk: _risk, ...base } = mockedDigest.resources[0];
+  const cardFor = ({ title, source, url }: CandidateResource, change: object = {}) => ({
+    ...base, title, source, url, ignore_risk: "Agents keep guessing.", summary: "AI agents read contracts in the design system.", why_it_matters_to_our_team: "Variant choice leaves reviewer heads.", ...change
+  });
+  const rankPair = (...cards: object[]) => {
+    answerWith(...cards);
+    return rankAndSummarizeWithGemini([frost, sparkbox]);
+  };
+
+  // The title of one article on the URL of another: the record wins, on the books.
+  const mixed = await rankPair(cardFor(frost, { title: sparkbox.title, source: "Sparkbox Foundry", summary: frostText }));
+  assert.deepEqual([mixed.digest.resources[0].title, mixed.digest.resources[0].source, mixed.digest.resources[0].url], [frost.title, frost.source, frost.url]);
+  assert.deepEqual(
+    mixed.resourceRepairs.map(({ url, repairedFields }) => [url, repairedFields.map(({ field, zodCode, rawValue }) => [field, zodCode, rawValue])]),
+    [[frost.url, [["resources.0.title", "not_this_article", sparkbox.title], ["resources.0.source", "not_this_article", "Sparkbox Foundry"]]]]
+  );
+
+  // One article's text on another's card: the summary takes the card with it,
+  // any other field is left empty, and neither gets stock text.
+  const dropped = await rankPair(cardFor(frost), cardFor(sparkbox, { summary: frostText }));
+  assert.deepEqual(dropped.digest.resources.map(({ url }) => url), [frost.url]);
+  assert.match(dropped.resourceDrops[0].reason, /^Not about one article: summary names "Brad Frost"/);
+  await assert.rejects(rankPair(cardFor(frost, { title: sparkbox.title, summary: "Jane Doe explains AI agents." })), /names "Jane Doe".*the title given was "Putting AI/);
+  const blanked = await rankPair(cardFor(sparkbox, { why_it_matters_to_our_team: "Brad Frost shows what twenty products need.", ignore_risk: "The Honest Design team at Brad Frost moves on." }));
+  assert.deepEqual(blanked.resourceRepairs[0].repairedFields.map(({ field }) => field), ["resources.0.why_it_matters_to_our_team", "resources.0.ignore_risk"]);
+  const blankedCard = blanked.digest.resources[0];
+  assert.deepEqual([blankedCard.why_it_matters_to_our_team, blankedCard.ignore_risk], ["", ""]);
+  const again = applyEditorialWritingLayer(blanked.digest, buildEditorialContexts({ editorsPick: blankedCard, resources: [blankedCard] }), null).digest;
+  for (const card of [again.editorsPick, ...again.resources]) assert.deepEqual([card?.why_it_matters_to_our_team, card?.ignore_risk], ["", ""]);
+  assert.doesNotMatch(renderEmail(again), /Why it matters —|If we ignore this —/);
+
+  // Untouched: small title differences, a name the article itself uses, a product
+  // that is also a source, and the article that really has this title and URL.
+  const cursor = { ...frost, source: "Cursor", title: "Cursor 4", url: "https://cursor.com/changelog/4" };
+  const actual = { ...frost, title: sparkbox.title, url: "https://bradfrost.com/blog/post/making-better-products-with-design-systems/" };
+  const quoting = { ...sparkbox, title: "What we learned from an audit", snippet: "Notes from a talk by Brad Frost at our office." };
+  for (const [card, input] of [
+    [cardFor(frost, { title: "Building Design Systems for an agentic future" }), [frost, sparkbox]],
+    [cardFor(quoting, { summary: "Brad Frost explains how AI agents read a design system." }), [quoting, frost]],
+    [cardFor(sparkbox, { summary: "AI agents in Cursor read the design system." }), [sparkbox, cursor]],
+    [cardFor(actual, { summary: frostText }), [actual, frost, quoting]]
+  ] as const) {
+    answerWith(card);
+    const { digest, resourceRepairs, resourceDrops } = await rankAndSummarizeWithGemini([...input]);
+    assert.deepEqual([resourceRepairs, resourceDrops], [[], []], card.title);
+    assert.deepEqual([digest.resources[0].title, digest.resources[0].summary], [input[0].title, card.summary]);
+  }
 } finally {
   globalThis.fetch = realFetch;
   if (realKey === undefined) delete process.env.GEMINI_API_KEY;

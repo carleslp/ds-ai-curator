@@ -347,8 +347,9 @@ function enrichResources(
       // when it isn't just the shared week's thesis restated (the original
       // bug). whyItMatters() is the per-resource fallback: the resource's own
       // signal, index-varied template.
-      why_it_matters_to_our_team:
-        resource.why_it_matters_to_our_team && !restatesSharedThesis(resource.why_it_matters_to_our_team, brief)
+      why_it_matters_to_our_team: resource.withheldFields?.includes("why_it_matters_to_our_team")
+        ? ""
+        : resource.why_it_matters_to_our_team && !restatesSharedThesis(resource.why_it_matters_to_our_team, brief)
           ? resource.why_it_matters_to_our_team
           : whyItMatters(resource, areas, index, contractMode),
       why_selected: resource.why_selected ?? (contractMode ? selectedReason(resource, areas) : legacySelectedReason(resource, areas)),

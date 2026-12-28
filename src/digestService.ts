@@ -1551,7 +1551,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       // every resource validated on the first try.
       const hadPartialRepair = resourceRepairs.length > 0 || resourceDrops.length > 0;
       const partialRepairReason = hadPartialRepair
-        ? `${resourceRepairs.length} resource(s) had a field-level schema violation repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
+        ? `${resourceRepairs.length} resource(s) had a field that broke the schema or did not match its article repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
         : "";
 
       // A model-written section with nothing publishable left is missing from
