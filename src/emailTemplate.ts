@@ -56,7 +56,9 @@ export type Digest = {
 
 // Brand palette (PR-31 asset infra, PR-32 visual direction: light, single-column).
 const COLOR_DARK = "#210D0C"; // headline / body text
-const COLOR_ACCENT = "#F27F33"; // labels, links, CTA
+const COLOR_ACCENT = "#F27F33"; // button background, decorative marks — NOT for text on white (2.67:1)
+// Darker accent for small text on white (labels, "Read" links): 4.76:1, passes WCAG AA.
+export const COLOR_ACCENT_TEXT = "#B8570F";
 const COLOR_MAROON = "#6E2D27"; // header gradient anchor only — no card fills in PR-32
 const COLOR_MUTED = "#645655"; // metadata, italic captions, footer
 const COLOR_BORDER = "#BCB6B6"; // thin dividers only — no panel fills in PR-32
@@ -111,7 +113,7 @@ function renderDivider(): string {
 
 function renderSectionLabel(label: string): string {
   return `
-                    <div style="font-size:10px;font-weight:700;color:${COLOR_ACCENT};letter-spacing:0.14em;text-transform:uppercase;margin-bottom:12px;${FONT_HEAD}">
+                    <div style="font-size:10px;font-weight:700;color:${COLOR_ACCENT_TEXT};letter-spacing:0.14em;text-transform:uppercase;margin-bottom:12px;${FONT_HEAD}">
                       ${escapeHtml(label)}
                     </div>`;
 }
@@ -133,7 +135,7 @@ function renderResourceItem(resource: Resource): string {
   ${escapeHtml(metaLine(resource.type, date))}
 </div>
 <div style="font-size:17px;font-weight:700;color:${COLOR_DARK};line-height:1.4;margin-bottom:8px;${FONT_HEAD}">
-  <a href="${safeUrl(resource.url)}" style="color:${COLOR_DARK};text-decoration:none;">
+  <a href="${safeUrl(resource.url)}" style="color:${COLOR_DARK};text-decoration:underline;">
     ${escapeHtml(displayTitle)}
   </a>
 </div>
@@ -143,7 +145,7 @@ function renderResourceItem(resource: Resource): string {
 ${
   whyItMatters
     ? `<div style="font-size:12px;line-height:1.6;margin-bottom:8px;${FONT_CAPTION}">
-  <span style="color:${COLOR_ACCENT};font-weight:700;font-style:normal;">Why it matters —</span> ${escapeHtml(whyItMatters)}
+  <span style="color:${COLOR_ACCENT_TEXT};font-weight:700;font-style:normal;">Why it matters —</span> ${escapeHtml(whyItMatters)}
 </div>`
     : ""
 }
@@ -157,7 +159,7 @@ ${
 <div style="font-size:12px;${FONT_BODY}">
   <span style="color:${COLOR_MUTED};font-style:italic;">${escapeHtml(cleanText(resource.source))}</span>
   &nbsp;&nbsp;
-  <a href="${safeUrl(resource.url)}" style="color:${COLOR_ACCENT};font-weight:700;text-decoration:none;">Read →</a>
+  <a href="${safeUrl(resource.url)}" style="color:${COLOR_ACCENT_TEXT};font-weight:700;text-decoration:underline;">Read →</a>
 </div>`;
 }
 
@@ -220,7 +222,7 @@ function renderEditorsPick(editorsPick: Resource | null): string {
                       ${escapeHtml(metaLine(editorsPick.type, date))}
                     </div>
                     <div style="font-size:22px;font-weight:700;color:${COLOR_DARK};line-height:1.3;margin-bottom:12px;${FONT_HEAD}">
-                      <a href="${safeUrl(editorsPick.url)}" style="color:${COLOR_DARK};text-decoration:none;">
+                      <a href="${safeUrl(editorsPick.url)}" style="color:${COLOR_DARK};text-decoration:underline;">
                         ${escapeHtml(displayTitle)}
                       </a>
                     </div>
@@ -230,7 +232,7 @@ function renderEditorsPick(editorsPick: Resource | null): string {
                     ${
                       whyItMatters
                         ? `<div style="font-size:13px;line-height:1.6;margin-bottom:14px;${FONT_CAPTION}">
-                      <span style="color:${COLOR_ACCENT};font-weight:700;font-style:normal;">Why it matters —</span> ${escapeHtml(whyItMatters)}
+                      <span style="color:${COLOR_ACCENT_TEXT};font-weight:700;font-style:normal;">Why it matters —</span> ${escapeHtml(whyItMatters)}
                     </div>`
                         : ""
                     }
@@ -293,13 +295,13 @@ function renderLearningRecommendation(recommendation: LearningRecommendation | n
   const whyBlock = whyRecommended
     ? `
                     <div style="font-size:14px;color:${COLOR_DARK};line-height:1.7;margin-bottom:10px;${FONT_BODY}">
-                      <strong style="color:${COLOR_ACCENT};">Why this is worth your time:</strong> ${escapeHtml(whyRecommended)}
+                      <strong style="color:${COLOR_ACCENT_TEXT};">Why this is worth your time:</strong> ${escapeHtml(whyRecommended)}
                     </div>`
     : "";
   const readerGainBlock = readerGain
     ? `
                     <div style="font-size:14px;color:${COLOR_DARK};line-height:1.7;margin-bottom:12px;${FONT_BODY}">
-                      <strong style="color:${COLOR_ACCENT};">Reader takeaway:</strong> ${escapeHtml(readerGain)}
+                      <strong style="color:${COLOR_ACCENT_TEXT};">Reader takeaway:</strong> ${escapeHtml(readerGain)}
                     </div>`
     : "";
 
@@ -309,13 +311,13 @@ function renderLearningRecommendation(recommendation: LearningRecommendation | n
                       ${escapeHtml(source)} · ${escapeHtml(minutes)}
                     </div>
                     <div style="font-size:18px;font-weight:700;color:${COLOR_DARK};line-height:1.35;margin-bottom:10px;${FONT_HEAD}">
-                      <a href="${safeUrl(recommendation.url)}" style="color:${COLOR_DARK};text-decoration:none;">
+                      <a href="${safeUrl(recommendation.url)}" style="color:${COLOR_DARK};text-decoration:underline;">
                         ${escapeHtml(title)}
                       </a>
                     </div>
                     ${whyBlock}
                     ${readerGainBlock}
-                    <a href="${safeUrl(recommendation.url)}" style="font-size:12px;color:${COLOR_ACCENT};font-weight:700;text-decoration:none;${FONT_BODY}">
+                    <a href="${safeUrl(recommendation.url)}" style="font-size:12px;color:${COLOR_ACCENT_TEXT};font-weight:700;text-decoration:underline;${FONT_BODY}">
                       Read →
                     </a>`;
 }

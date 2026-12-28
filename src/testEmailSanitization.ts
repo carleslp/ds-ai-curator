@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { collectCandidatesWithDiagnostics } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
-import { renderEmail, formatDisplayDate } from "./emailTemplate.js";
+import { renderEmail, formatDisplayDate, COLOR_ACCENT_TEXT } from "./emailTemplate.js";
 
 const releaseHtml = `
 <h2>What's Changed</h2>
@@ -164,3 +164,20 @@ assert.equal(formatDisplayDate(""), "");
 assert.equal(formatDisplayDate(undefined), "");
 assert.equal(formatDisplayDate("not a date"), "");
 console.log("Date formatting checks passed.");
+
+// PR-72: accent used for text on white must meet WCAG AA (4.5:1) and links must not rely on colour alone.
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrastOnWhite(hex: string): number {
+  return 1.05 / (luminance(hex) + 0.05);
+}
+assert.ok(contrastOnWhite(COLOR_ACCENT_TEXT) >= 4.5, `Text accent contrast ${contrastOnWhite(COLOR_ACCENT_TEXT).toFixed(2)}:1 is below 4.5:1.`);
+assert.ok(contrastOnWhite("#F27F33") < 4.5, "Sanity: decorative accent is expected to fail as text.");
+assert.doesNotMatch(htmlWithLearningRecommendation.replace(/background-color:#F27F33/g, "").replace(/<span style="color:#F27F33;">—<\/span>/g, ""), /color:#F27F33/i, "Orange #F27F33 must not be used as a text colour (decorative dash bullets excepted).");
+assert.doesNotMatch(html, /<a (?![^>]*display:block)[^>]*text-decoration:none/i, "Text links must be underlined (the block-level button is exempt).");
+console.log("Accessibility checks passed.");
