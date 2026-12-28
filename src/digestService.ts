@@ -23,7 +23,7 @@ import {
   emptyEditorialBrief,
   type EditorialBrief
 } from "./editorialBrief.js";
-import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections, type CarriedSections } from "./carriedSections.js";
+import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections, prepareTheWeek, type CarriedSections } from "./carriedSections.js";
 import { validateSectionContracts, type SectionContractsDebug } from "./editorialContracts.js";
 import {
   applyEditorialWritingLayer,
@@ -1506,6 +1506,8 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
       synthesisMode = ranked.synthesisMode;
       resourceRepairs = ranked.resourceRepairs;
       resourceDrops = ranked.resourceDrops;
+      const theWeek = prepareTheWeek(ranked.digest);
+      const rankedDigest = { ...ranked.digest, trend_summary: theWeek.text };
       const answeredUrls = new Set(
         [...ranked.digest.resources, ...resourceDrops].map(({ url }) => (url ? normalizeUrl(url) : ""))
       );
@@ -1521,7 +1523,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         throw new Error("The ranking model published none of the selected items.");
       }
       const editorialAssembly = applyRepresentativeRenderingAssembly(
-        applyWorkflowImpactEditorsPick(withEditorialSections(ranked.digest), selectionResult),
+        applyWorkflowImpactEditorsPick(withEditorialSections(rankedDigest), selectionResult),
         selectionResult,
         representativeLeadEvidence,
         // Only here: without a model answer nothing has checked that articles
@@ -1608,7 +1610,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
       // every resource validated on the first try.
       const hadPartialRepair = resourceRepairs.length > 0 || resourceDrops.length > 0;
       const partialRepairReason = hadPartialRepair
-        ? `${resourceRepairs.length} resource(s) had a field that broke the schema or did not match its article repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
+        ? `${resourceRepairs.length} resource(s) had a field that broke the schema, did not match its article or was not in English repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
         : "";
 
       // A model-written section with nothing publishable left is missing from
@@ -1618,14 +1620,20 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         if (status === "carried") continue;
         const failedChecks = originalCheck.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
         console.warn(
-          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : [])].join("; ")}. ` +
+          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...originalCheck.foreignWords.map((word) => `"${word}" is not English`), ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : [])].join("; ")}. ` +
             `Removed: ${JSON.stringify(removed)}`
         );
       }
-      const omittedSections = carriedDebug.filter(([, { status }]) => status === "omitted").map(([section]) => section);
+      if (theWeek.debug.status !== "carried") {
+        console.warn(`The Week ${theWeek.debug.status}: not English (${theWeek.debug.foreignWords.join(", ")}). Removed: ${JSON.stringify(theWeek.debug.removed)}`);
+      }
+      const omittedSections = [
+        ...(theWeek.debug.status === "omitted" ? ["theWeek"] : []),
+        ...carriedDebug.filter(([, { status }]) => status === "omitted").map(([section]) => section)
+      ];
       const omittedReason =
         omittedSections.length > 0
-          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections.`
+          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections and theWeek.`
           : "";
       // Sections the writing layer replaced with a template on this live run.
       // supportingResources is left out: its "repair" is the same clean-up
@@ -1676,7 +1684,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         learningRecommendation,
         ...editorialContextDebugFor(editorialDigest, leadSignal, representativeLeadEvidence, representativeSupportingEvidence),
         ...sectionContractDebugFor(editorialDigest, leadSignal),
-        editorialWritingLayer: editorialAssembly.editorialWritingLayer,
+        editorialWritingLayer: { ...editorialAssembly.editorialWritingLayer, theWeek: theWeek.debug },
         resourceCardIntegrity: editorialAssembly.resourceCardIntegrity,
         supportingResourceRanking,
         candidateCount: candidates.length,

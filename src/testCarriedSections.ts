@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections } from "./carriedSections.js";
+import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections, prepareTheWeek } from "./carriedSections.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import { splitSentences } from "./editorialContracts.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
@@ -135,5 +135,30 @@ assert.equal(omitSignalsWithoutSupport(clean, 2), clean);
 const alone = omitSignalsWithoutSupport(clean, 1);
 assert.deepEqual([alone.supportingSignals, alone.theSignal], [[], clean.theSignal]);
 assert.deepEqual(alone.debug.supportingSignals.removed, digest.supportingSignals);
+
+// PR-157: a sentence that changes language is removed, never translated or
+// replaced. The Signal is the live one of 2026-12-28.
+const veinte =
+  "Brad Frost reports that veinte websites operate entirely on his custom design system via automated code conversion skills that keep generative output tied to core system tokens.";
+const mixed = prepareCarriedSections({
+  ...digest,
+  theSignal: veinte,
+  supportingSignals: ["Token names carry intent.", "Agents read los tokens first.", "Accessibility gaps surface late."],
+  nextWeekWatchlist: [...digest.nextWeekWatchlist, "Watch whether veinte tools follow."]
+});
+assert.equal(mixed.theSignal, "");
+assert.equal(mixed.debug.theSignal.status, "omitted");
+assert.deepEqual(mixed.debug.theSignal.originalCheck.foreignWords, ["veinte"]);
+assert.deepEqual(mixed.debug.theSignal.removed, [veinte]);
+assert.deepEqual(mixed.supportingSignals, ["Token names carry intent.", "Accessibility gaps surface late."]);
+assert.deepEqual(mixed.nextWeekWatchlist, digest.nextWeekWatchlist);
+assert.equal(signalOf(`One holds. ${veinte}`).theSignal, "One holds.");
+const weekOf = (trend_summary: string) => prepareTheWeek({ ...digest, trend_summary });
+assert.deepEqual(weekOf(`One holds.  Two holds. ${veinte} Four leans on three.`), {
+  text: "One holds. Two holds.",
+  debug: { status: "repaired", originalText: `One holds.  Two holds. ${veinte} Four leans on three.`, removed: [veinte, "Four leans on three."], foreignWords: ["veinte"] }
+});
+assert.deepEqual([weekOf(veinte).text, weekOf(veinte).debug.status], ["", "omitted"]);
+assert.equal(weekOf("Kept  as written.").text, "Kept  as written.");
 
 console.log("Carried sections test passed.");

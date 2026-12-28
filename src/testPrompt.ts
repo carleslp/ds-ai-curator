@@ -344,6 +344,12 @@ try {
   for (const card of [again.editorsPick, ...again.resources]) assert.deepEqual([card?.why_it_matters_to_our_team, card?.ignore_risk], ["", ""]);
   assert.doesNotMatch(renderEmail(again), /Why it matters —|If we ignore this —/);
 
+  // PR-157: text that changes language is treated the same way.
+  const spanish = await rankPair(cardFor(sparkbox, { why_it_matters_to_our_team: "Saves veinte reviews a week.", ignore_risk: "Agents guess porque nobody wrote it down." }), cardFor(frost, { summary: "AI agents read veinte contracts in the design system." }));
+  assert.deepEqual(spanish.digest.resources.map(({ url, why_it_matters_to_our_team, ignore_risk }) => [url, why_it_matters_to_our_team, ignore_risk]), [[sparkbox.url, "", ""]]);
+  assert.deepEqual(spanish.resourceRepairs[0].repairedFields.map(({ field, zodCode }) => [field, zodCode]), [["resources.0.why_it_matters_to_our_team", "not_english"], ["resources.0.ignore_risk", "not_english"]]);
+  assert.equal(spanish.resourceDrops[0].reason, "Card text not in English: summary is not in English (veinte).");
+
   // Untouched: small title differences, a name the article itself uses, a product
   // that is also a source, and the article that really has this title and URL.
   const cursor = { ...frost, source: "Cursor", title: "Cursor 4", url: "https://cursor.com/changelog/4" };

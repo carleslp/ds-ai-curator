@@ -7,6 +7,7 @@ import { withEditorialSections } from "./editorial.js";
 import { bannedTerms, futureLookingWords, maxSignalSentences, singleArticleTrendPhrases, spelledOutAi, trendMinimumArticles, unsupportedIntensifiers } from "./editorialContracts.js";
 import { hasEvidenceFormat } from "./editorialSelection.js";
 import type { Digest, WithheldField } from "./emailTemplate.js";
+import { foreignWordsIn } from "./englishText.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
 import {
   forceGeminiFail,
@@ -699,11 +700,11 @@ function modelPositions({ rankedDigest, resourceDrops }: ParsedRankedDigest): nu
   );
 }
 
-const identityCodes = ["not_this_article", "names_another_article"];
+const cardTextCodes = ["not_this_article", "names_another_article", "not_english"];
 
 // A card is about the article its URL names, so title and source come from that
 // candidate, never from the model. Text naming the publisher or author of
-// another article is taken out and left out. A card whose summary goes has
+// another article, or not in English, is taken out and left out. A card whose summary goes has
 // nothing left to say; `problems` holds the reason, by position, and
 // dropBelowThreshold() drops it.
 function bindToCandidates(
@@ -711,6 +712,7 @@ function bindToCandidates(
   candidates: CandidateResource[]
 ): { parsed: ParsedRankedDigest; problems: string[] } {
   const positions = modelPositions(parsed);
+  const printedNames = candidates.flatMap(({ title, source }) => [title, source]);
   const repairs = new Map(parsed.resourceRepairs.map((repair) => [repair.index, repair]));
 
   const checked = parsed.rankedDigest.resources.map((resource, position) => {
@@ -732,15 +734,20 @@ function bindToCandidates(
     if (!titleFits) record("title", "not_this_article");
     if (!sameName(resource.source, own.source)) record("source", "not_this_article");
 
-    const withheldFields = (["why_it_matters_to_our_team", "ignore_risk"] as const).filter((field) =>
-      foreignName(resource[field] ?? "", own, others)
-    );
-    for (const field of withheldFields) record(field, "names_another_article");
+    const problemWith = (text: string) => {
+      const named = foreignName(text, own, others);
+      if (named) return { code: "names_another_article", reason: `names "${named}", which belongs to another article` };
+      const foreignWords = foreignWordsIn(text, printedNames);
+      return foreignWords.length > 0 ? { code: "not_english", reason: `is not in English (${foreignWords.join(", ")})` } : undefined;
+    };
+    const withheldFields = (["why_it_matters_to_our_team", "ignore_risk"] as const).filter((field) => {
+      const found = problemWith(resource[field] ?? "");
+      if (found) record(field, found.code);
+      return Boolean(found);
+    });
 
-    const named = foreignName(resource.summary, own, others);
-    const problem = named
-      ? `summary names "${named}", which belongs to another article` + (titleFits ? "" : `; the title given was "${resource.title}"`)
-      : "";
+    const inSummary = problemWith(resource.summary);
+    const problem = inSummary ? `summary ${inSummary.reason}` + (titleFits ? "" : `; the title given was "${resource.title}"`) : "";
     return {
       resource: {
         ...resource,
@@ -754,7 +761,7 @@ function bindToCandidates(
   });
 
   const resourceRepairs = [...repairs.values()].sort((a, b) => a.index - b.index);
-  const mismatches = resourceRepairs.flatMap(({ repairedFields }) => repairedFields.filter(({ zodCode }) => identityCodes.includes(zodCode)));
+  const mismatches = resourceRepairs.flatMap(({ repairedFields }) => repairedFields.filter(({ zodCode }) => cardTextCodes.includes(zodCode)));
   if (mismatches.length > 0) {
     console.warn(`Card text did not match its article: ${JSON.stringify(mismatches)}`);
   }
@@ -850,7 +857,7 @@ function dropBelowThreshold(
       ...parsed.resourceDrops,
       ...resources.flatMap(({ title, url }, position) =>
         refusals[position]
-          ? [{ index: positions[position], title, url, reason: `${problems[position] ? "Not about one article" : "Below editorial threshold"}: ${refusals[position]}.`, violations: [] }]
+          ? [{ index: positions[position], title, url, reason: `${problems[position].includes("is not in English") ? "Card text not in English" : problems[position] ? "Not about one article" : "Below editorial threshold"}: ${refusals[position]}.`, violations: [] }]
           : []
       )
     ]

@@ -1,5 +1,6 @@
 import type { Digest, Resource } from "./emailTemplate.js";
 import type { CandidateSignal } from "./editorialThesis.js";
+import { foreignWordsIn } from "./englishText.js";
 
 export type SectionName =
   | "theSignal"
@@ -18,6 +19,9 @@ export type OwnershipCheck = {
 export type SectionContractResult = {
   machineryLeakPass: boolean;
   offendingTerms: string[];
+  // Reader copy is in English (PR-157). Titles and sources are not checked.
+  englishPass: boolean;
+  foreignWords: string[];
   ownershipPresencePass: boolean;
   ownershipChecks: OwnershipCheck[];
   evaluatedText: string;
@@ -374,11 +378,14 @@ function resourceContractText(resource: Resource): string {
     .join(" ");
 }
 
-function sectionResult(text: string, ownershipChecks: OwnershipCheck[], notes: string[]): SectionContractResult {
+function sectionResult(text: string, ownershipChecks: OwnershipCheck[], notes: string[], names: readonly string[]): SectionContractResult {
   const offendingTerms = offendingTermsFor(text);
+  const foreignWords = foreignWordsIn(text, names);
   return {
     machineryLeakPass: offendingTerms.length === 0,
     offendingTerms,
+    englishPass: foreignWords.length === 0,
+    foreignWords,
     ownershipPresencePass: ownershipChecks.every((check) => check.pass),
     ownershipChecks,
     evaluatedText: text,
@@ -443,6 +450,13 @@ export function singleArticleTrendWarnings(value: string, shown: number): string
     .map((phrase) => `states a trend ("${phrase}") from ${shown} article${shown === 1 ? "" : "s"}`);
 }
 
+// Titles and sources, which the issue prints as published.
+export function printedNames(digest: Digest): string[] {
+  return [digest.editorsPick, ...digest.resources].flatMap((resource) =>
+    resource ? [resource.title, resource.editorialTitle ?? "", resource.source] : []
+  );
+}
+
 export function validateSectionContracts(digest: Digest, leadSignal: CandidateSignal | null): SectionContractsDebug {
   const hadContradictingEvidence = Boolean(leadSignal?.evidence.some((item) => item.stance === "contradicts"));
   const surfacedTension = supportingSignalsSurfaceTension(digest.supportingSignals);
@@ -452,6 +466,7 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
     conformant: hadContradictingEvidence ? surfacedTension : !surfacedTension
   };
   const supportingResourceText = digest.resources.map(resourceContractText).join(" ");
+  const names = printedNames(digest);
 
   const sectionContracts: Record<SectionName, SectionContractResult> = {
     theSignal: sectionResult(
@@ -460,17 +475,20 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
         { label: "At most two sentences (a thesis, not an article-by-article recap)", pass: sentenceCount(digest.theSignal) <= maxSignalSentences },
         { label: "No raw URL in the prose", pass: !/https?:\/\//i.test(digest.theSignal) }
       ],
-      ["Answers what is newly true this week.", "Makes one claim, anchored in something named from this week's reading."]
+      ["Answers what is newly true this week.", "Makes one claim, anchored in something named from this week's reading."],
+      names
     ),
     editorsPick: sectionResult(
       editorsPickText(digest.editorsPick),
       [{ label: "Names a concrete artifact (title and source)", pass: Boolean(digest.editorsPick?.title && digest.editorsPick?.source) }],
-      ["Explains the concrete artifact without describing selection mechanics."]
+      ["Explains the concrete artifact without describing selection mechanics."],
+      names
     ),
     supportingSignals: sectionResult(
       digest.supportingSignals.join(" "),
       [{ label: "Between one and three observations", pass: digest.supportingSignals.length >= 1 && digest.supportingSignals.length <= 3 }],
-      ["Shows what strengthens or complicates the claim."]
+      ["Shows what strengthens or complicates the claim."],
+      names
     ),
     suggestedExperiment: sectionResult(
       digest.suggestedExperiment,
@@ -478,7 +496,8 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
         { label: "States a reason ('because')", pass: /\bbecause\b/i.test(digest.suggestedExperiment) },
         { label: "Gives one concrete starting action ('start with')", pass: /\bstart with\b/i.test(digest.suggestedExperiment) }
       ],
-      ["Owns localized stakes and exactly one practical action."]
+      ["Owns localized stakes and exactly one practical action."],
+      names
     ),
     questionsForOurTeam: sectionResult(
       questionsText(digest.teamDiscussionQuestions),
@@ -486,7 +505,8 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
         { label: "Two or three questions", pass: digest.teamDiscussionQuestions.length >= 2 && digest.teamDiscussionQuestions.length <= 3 },
         { label: "Every item ends with a question mark", pass: digest.teamDiscussionQuestions.every((question) => question.trim().endsWith("?")) }
       ],
-      ["Keeps unresolved team debate separate from action."]
+      ["Keeps unresolved team debate separate from action."],
+      names
     ),
     watchlist: sectionResult(
       watchlistText(digest.nextWeekWatchlist),
@@ -494,12 +514,14 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
         { label: "Two or three items", pass: digest.nextWeekWatchlist.length >= 2 && digest.nextWeekWatchlist.length <= 3 },
         { label: "Every item is future-looking", pass: digest.nextWeekWatchlist.every(isFutureLooking) }
       ],
-      ["Names future triggers that could confirm, complicate, or break the thesis."]
+      ["Names future triggers that could confirm, complicate, or break the thesis."],
+      names
     ),
     supportingResources: sectionResult(
       supportingResourceText,
       [{ label: "Card copy present for machinery scan", pass: true }],
-      ["Checks generated card copy for machinery vocabulary."]
+      ["Checks generated card copy for machinery vocabulary."],
+      names
     )
   };
 
@@ -592,12 +614,21 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
     if (!result.machineryLeakPass) {
       messages.push(`${sectionName} contains machinery vocabulary: ${result.offendingTerms.join(", ")}.`);
     }
+    if (!result.englishPass) {
+      messages.push(`${sectionName} contains words that are not English: ${result.foreignWords.join(", ")}.`);
+    }
     if (!result.ownershipPresencePass) {
       const failed = result.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
       messages.push(`${sectionName} does not satisfy ownership presence checks: ${failed.join("; ")}.`);
     }
     return messages;
   });
+
+  // The Week is trend_summary. It has no other contract.
+  const weekForeignWords = foreignWordsIn(digest.trend_summary ?? "", names);
+  if (weekForeignWords.length > 0) {
+    sectionContractViolations.push(`theWeek contains words that are not English: ${weekForeignWords.join(", ")}.`);
+  }
 
   const sectionContractWarnings = redundancyMatrix
     .filter((entry) => entry.warning)

@@ -1,5 +1,6 @@
-import { splitSentences, maxSignalSentences, validateSectionContracts, type SectionContractResult } from "./editorialContracts.js";
+import { splitSentences, maxSignalSentences, printedNames, validateSectionContracts, type SectionContractResult } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
+import { foreignWordsIn } from "./englishText.js";
 import { curatedSources } from "./sources.js";
 import { cleanText } from "./textUtils.js";
 
@@ -32,7 +33,7 @@ export type CarriedSections = {
 };
 
 function passes(result: SectionContractResult): boolean {
-  return result.machineryLeakPass && result.ownershipPresencePass;
+  return result.machineryLeakPass && result.englishPass && result.ownershipPresencePass;
 }
 
 function debugFor(originalCheck: SectionContractResult, original: string[], kept: string[]): CarriedSectionDebug {
@@ -76,6 +77,25 @@ export function prepareCarriedSections(digest: Digest): CarriedSections {
       supportingSignals: debugFor(original.supportingSignals, digest.supportingSignals, supporting),
       watchlist: debugFor(original.watchlist, digest.nextWeekWatchlist, watchlist)
     }
+  };
+}
+
+export type TheWeekDebug = Pick<CarriedSectionDebug, "status" | "originalText" | "removed"> & { foreignWords: string[] };
+
+// The Week goes to the reader from every provider and has one contract: it is in
+// English. As with the Signal, it is cut before the first sentence that fails.
+export function prepareTheWeek(digest: Digest): { text: string; debug: TheWeekDebug } {
+  const originalText = digest.trend_summary;
+  const names = printedNames(digest);
+  const foreignWords = foreignWordsIn(originalText, names);
+  if (foreignWords.length === 0) return { text: originalText, debug: { status: "carried", originalText, removed: [], foreignWords } };
+
+  const sentences = splitSentences(cleanText(originalText));
+  const first = sentences.findIndex((sentence) => foreignWordsIn(sentence, names).length > 0);
+  const kept = sentences.slice(0, first);
+  return {
+    text: kept.join(" "),
+    debug: { status: kept.length > 0 ? "repaired" : "omitted", originalText, removed: sentences.slice(first), foreignWords }
   };
 }
 

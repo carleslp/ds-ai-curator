@@ -9,7 +9,7 @@ import type {
   SupportingSignalsContext
 } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
-import type { CarriedSectionDebug, CarriedSectionName, CarriedSections } from "./carriedSections.js";
+import type { CarriedSectionDebug, CarriedSectionName, CarriedSections, TheWeekDebug } from "./carriedSections.js";
 import { enumDerivedProse, validateSectionContracts } from "./editorialContracts.js";
 import { cleanText, truncateText } from "./textUtils.js";
 
@@ -46,6 +46,8 @@ export type EditorialWritingLayerDebug = {
     sections: Record<string, EditorialWritingLayerSectionDebug>;
     // Live runs only (PR-41): what happened to each model-written section.
     carriedSections?: Record<CarriedSectionName, CarriedSectionDebug>;
+    // Live runs only (PR-157): the same for The Week.
+    theWeek?: TheWeekDebug;
   };
   resourceCardIntegrity: ResourceCardIntegrityDebug;
 };
@@ -772,11 +774,13 @@ export function applyEditorialWritingLayer(
 
   let finalDigest = applySectionsToDigest(digest, finalSections);
   let finalContracts = validateSectionContracts(finalDigest, leadSignal);
-  const repairableViolations = finalContracts.sectionContractViolations.filter(
-    (violation) => !neverTemplated.has(violation.split(" ")[0])
+  // Foreign words are not a reason for a template. Model text that has them is
+  // removed before it gets here (prepareCarriedSections, bindToCandidates).
+  const needsTemplates = Object.entries(finalContracts.sectionContracts).some(
+    ([sectionName, result]) => !neverTemplated.has(sectionName) && !(result.machineryLeakPass && result.ownershipPresencePass)
   );
 
-  if (repairableViolations.length > 0) {
+  if (needsTemplates) {
     finalSections = carried
       ? {
           ...fallbackSections,

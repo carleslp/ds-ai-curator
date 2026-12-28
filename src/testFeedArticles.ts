@@ -88,6 +88,8 @@ process.env.RELEVANCE_JUDGE = "enforce";
 for (const name of ["OPENAI_API_KEY", "GROQ_API_KEY", "CURATOR_MAX_AGE_DAYS", "CURATOR_ALLOW_DATELESS", "RECOMMENDED_READING_FETCH_BODIES"]) delete process.env[name];
 
 let rejected: string[] = [];
+let theWeek = "Brad Frost describes one system behind twenty sites.";
+let theSignal = "Component contracts now decide whether agents reuse a system.";
 type Ranked = { title: string; source: string; url: string };
 let ranked: Ranked[] = [];
 let pageRequests: string[] = [];
@@ -106,8 +108,7 @@ const answers = {
   rank: (prompt: string) => {
     ranked = JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + 12));
     return {
-      date: "", trend_summary: "Brad Frost describes one system behind twenty sites.",
-      theSignal: "Component contracts now decide whether agents reuse a system.",
+      date: "", trend_summary: theWeek, theSignal,
       supportingSignals: ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."],
       nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."],
       needsMoreSources: false,
@@ -238,5 +239,23 @@ assert.equal(new Set(issue.requests).size, issue.requests.length, "no page is fe
 rejected = [checks.title];
 assert.ok(!(await run()).html.includes(checks.url));
 rejected = [];
+
+// --- A sentence that changes language does not reach the reader (PR-157) ---
+
+const english = { theSignal, theWeek };
+theSignal =
+  "Brad Frost reports that veinte websites operate entirely on his custom design system via automated code conversion skills that keep generative output tied to core system tokens.";
+theWeek = "Brad Frost describes one system behind twenty sites. It took veinte months.";
+const mixedLanguage = await run();
+assert.ok(!mixedLanguage.html.includes("veinte"), "was published on 2026-12-28");
+assert.equal(mixedLanguage.result.digest.theSignal, "", "omitted, not replaced with a template");
+assert.equal(mixedLanguage.result.digest.trend_summary, english.theWeek);
+assert.equal(mixedLanguage.result.degraded, true);
+assert.match(mixedLanguage.result.degradedReason, /omitted .*: theSignal\./);
+assert.deepEqual(mixedLanguage.result.fallbackSectionsApplied, issue.result.fallbackSectionsApplied);
+assert.equal(mixedLanguage.result.editorialWritingLayer.theWeek?.status, "repaired");
+assert.deepEqual(mixedLanguage.result.editorialWritingLayer.carriedSections?.theSignal.originalCheck.foreignWords, ["veinte"]);
+assert.equal(issue.result.editorialWritingLayer.theWeek?.status, "carried");
+assert.equal(issue.result.degraded, false);
 
 report("Feed articles test passed.");

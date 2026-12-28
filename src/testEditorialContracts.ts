@@ -7,6 +7,7 @@ import type { CandidateSignal } from "./editorialThesis.js";
 import { emptyNarrativeExtraction } from "./narrativeExtraction.js";
 import { withEditorialSections } from "./editorial.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
+import { foreignWordsIn } from "./englishText.js";
 import type { Digest, Resource } from "./emailTemplate.js";
 
 // PR-17: whyItMatters() used to embed resource.directDesignSystemEvidence
@@ -245,5 +246,58 @@ for (const [variant, fallbackDigest] of fallbackVariants) {
   assert.deepEqual(sectionContractViolations, ["editorsPick does not satisfy ownership presence checks: Names a concrete artifact (title and source)."], variant);
   assert.equal(fallbackDigest.editorsPick, null, variant);
 }
+
+// PR-157: reader copy is in English. The first sentence is the live Signal of
+// 2026-12-28.
+const mixedSignal =
+  "Brad Frost reports that veinte websites operate entirely on his custom design system via automated code conversion skills that keep generative output tied to core system tokens.";
+for (const [text, words] of [
+  [mixedSignal, ["veinte"]],
+  ["Veinte websites run on one system.", ["veinte"]],
+  ["Teams documentan los componentes que usan.", ["los", "que"]],
+  ["The audit covered vingt components avec care.", ["avec", "vingt"]],
+  ["Tokens und Komponenten stay in sync für everyone.", ["und", "für"]],
+  ["The team aligned amb the vendor.", ["amb"]]
+] as const) {
+  assert.deepEqual(foreignWordsIn(text), words, text);
+}
+// English, names and loanwords that must not be flagged.
+for (const text of [
+  "Brad Frost reports that twenty websites operate on his design system.",
+  "Teams in Los Angeles and Las Vegas share one MIT-licensed library, like the MIT Media Lab.",
+  "The pros and con of a para-level style: plus, once a sans serif ships, die-hard fans say no.",
+  "The x and y axes, a del tag, an aux input, et al., est. 2019, and a Cinco de Mayo banner.",
+  "Mais Oui and Quince are brands; the war on drift had a hat trick and a gift."
+]) {
+  assert.deepEqual(foreignWordsIn(text), [], text);
+}
+assert.deepEqual(foreignWordsIn("The guide Diseño para los equipos covers tokens.", ["Diseño para los equipos"]), [], "a title is printed as published");
+
+// Every reader-facing section is checked. It is a violation, never a template.
+const inSpanish = resource({ url: "https://example.com/other", title: "Token audits", ignore_risk: "Agents guess porque nobody wrote it down." });
+const mixedDigest: Digest = {
+  ...contractCleanDigest,
+  trend_summary: "One author runs veinte sites.",
+  theSignal: mixedSignal,
+  editorsPick: resource({ title: "Component contracts", url: "https://example.com/contracts", summary: "A team wrote veinte rules." }),
+  supportingSignals: ["Token names carry intent avec care."],
+  suggestedExperiment: "Because agents read component docs, start with one button und write down its variant rules.",
+  teamDiscussionQuestions: ["Which rule is still tribal knowledge?", "Who owns los contracts?"],
+  nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting reaches veinte branches."],
+  resources: [inSpanish]
+};
+const mixedResult = validateSectionContracts(mixedDigest, null);
+assert.deepEqual(
+  Object.entries(mixedResult.sectionContracts).map(([name, { englishPass, foreignWords }]) => [name, englishPass, foreignWords.join()]),
+  [
+    ["theSignal", false, "veinte"], ["editorsPick", false, "veinte"], ["supportingSignals", false, "avec"], ["suggestedExperiment", false, "und"],
+    ["questionsForOurTeam", false, "los"], ["watchlist", false, "veinte"], ["supportingResources", false, "porque"]
+  ]
+);
+assert.equal(mixedResult.sectionContractViolations.length, 8);
+assert.ok(mixedResult.sectionContractViolations.includes("theWeek contains words that are not English: veinte."));
+const mixedLayer = applyEditorialWritingLayer(mixedDigest, buildEditorialContexts({ editorsPick: mixedDigest.editorsPick, resources: [inSpanish] }), null).editorialWritingLayer;
+assert.deepEqual(mixedLayer.templatedSections, []);
+assert.equal(mixedLayer.finalContractPass, false);
 
 console.log("Editorial contracts test passed.");
