@@ -48,6 +48,10 @@ export type PipelineCounts = {
   plausibleCount: number;
   englishAndRecentCount: number;
   finalCount: number;
+  // Plausible items whose date is blank, unparseable or more than a day in the
+  // future. They are treated as dateless; whether they pass is a flag.
+  datelessCount?: number;
+  datelessDroppedCount?: number;
 };
 
 export type CandidateCollectionResult = {
@@ -298,17 +302,32 @@ function rankingExplanationFor(
   return `${category} source. Reader value ${readerValue}/100 and learning value ${learningValue}/100 from ${reasons.join(", ")}; evidence quality remains represented by worthYourTimeScore ${worthYourTimeScore}/5.`;
 }
 
-function calculateRecencyScore(publishedDate: string): number {
+const msPerDay = 1000 * 60 * 60 * 24;
+const datelessRecencyScore = 2;
+
+// A date we can trust to place the item in time. Blank, unparseable and
+// future-dated (more than one day ahead, allowing for timezone skew) values
+// are all "dateless": we do not know when the item was published.
+export function trustedPublishedTime(publishedDate: string, now = Date.now()): number | undefined {
   if (!publishedDate) {
-    return 3;
+    return undefined;
   }
 
   const published = Date.parse(publishedDate);
-  if (Number.isNaN(published)) {
-    return 3;
+  if (Number.isNaN(published) || published - now > msPerDay) {
+    return undefined;
   }
 
-  const daysOld = (Date.now() - published) / (1000 * 60 * 60 * 24);
+  return published;
+}
+
+export function calculateRecencyScore(publishedDate: string): number {
+  const published = trustedPublishedTime(publishedDate);
+  if (published === undefined) {
+    return datelessRecencyScore;
+  }
+
+  const daysOld = (Date.now() - published) / msPerDay;
   if (daysOld <= 30) return 5;
   if (daysOld <= 90) return 4;
   if (daysOld <= 365) return 3;
@@ -760,18 +779,24 @@ function isProbablyEnglish(candidate: Pick<CandidateResource, "title" | "snippet
   return text.length === 0 || asciiChars / text.length > 0.85;
 }
 
-function isRecentEnough(candidate: Pick<CandidateResource, "published_date">): boolean {
-  if (!candidate.published_date) {
-    return true;
+// Dateless items (every scraped HTML card, plus feed entries with blank,
+// garbled or future dates) pass only when allowDateless is on. The default is
+// on, so HTML-only sources keep contributing; set CURATOR_ALLOW_DATELESS=false
+// to require a trustworthy date from every item.
+export function datelessAllowedByDefault(): boolean {
+  return process.env.CURATOR_ALLOW_DATELESS?.trim().toLowerCase() !== "false";
+}
+
+export function isRecentEnough(
+  candidate: Pick<CandidateResource, "published_date">,
+  allowDateless: boolean = datelessAllowedByDefault()
+): boolean {
+  const published = trustedPublishedTime(candidate.published_date);
+  if (published === undefined) {
+    return allowDateless;
   }
 
-  const published = Date.parse(candidate.published_date);
-  if (Number.isNaN(published)) {
-    return true;
-  }
-
-  const daysOld = (Date.now() - published) / (1000 * 60 * 60 * 24);
-  return daysOld <= 730;
+  return (Date.now() - published) / msPerDay <= 730;
 }
 
 function dedupeCandidates<T extends Pick<CandidateResource, "url" | "title">>(candidates: T[]): T[] {
@@ -796,7 +821,10 @@ function dedupeCandidates<T extends Pick<CandidateResource, "url" | "title">>(ca
   return deduped;
 }
 
-function finalizeCandidates(candidates: UnscoredCandidateResource[]): {
+export function finalizeCandidates(
+  candidates: UnscoredCandidateResource[],
+  options: { allowDateless?: boolean } = {}
+): {
   candidates: CandidateResource[];
   droppedArtifacts: DroppedCandidate[];
   pipelineCounts: PipelineCounts;
@@ -815,7 +843,10 @@ function finalizeCandidates(candidates: UnscoredCandidateResource[]): {
     return false;
   });
 
-  const englishAndRecent = plausibleCandidates.filter(isProbablyEnglish).filter(isRecentEnough);
+  const allowDateless = options.allowDateless ?? datelessAllowedByDefault();
+  const english = plausibleCandidates.filter(isProbablyEnglish);
+  const datelessCount = english.filter((candidate) => trustedPublishedTime(candidate.published_date) === undefined).length;
+  const englishAndRecent = english.filter((candidate) => isRecentEnough(candidate, allowDateless));
 
   const finalized = englishAndRecent
     .map(scoreCandidate)
@@ -845,7 +876,9 @@ function finalizeCandidates(candidates: UnscoredCandidateResource[]): {
       dedupedCount: deduped.length,
       plausibleCount: plausibleCandidates.length,
       englishAndRecentCount: englishAndRecent.length,
-      finalCount: finalized.length
+      finalCount: finalized.length,
+      datelessCount,
+      datelessDroppedCount: allowDateless ? 0 : datelessCount
     }
   };
 }
@@ -902,7 +935,8 @@ export async function collectCandidatesWithDiagnostics(): Promise<CandidateColle
   console.log(
     `Collection pipeline: ${pipelineCounts.rawCount} raw -> ${pipelineCounts.dedupedCount} deduped -> ` +
       `${pipelineCounts.plausibleCount} plausible (${droppedArtifacts.length} scraping artifact(s) dropped) -> ` +
-      `${pipelineCounts.englishAndRecentCount} English/recent -> ${pipelineCounts.finalCount} final (capped at ${maxCandidates}).`
+      `${pipelineCounts.englishAndRecentCount} English/recent -> ${pipelineCounts.finalCount} final (capped at ${maxCandidates}). ` +
+      `Dateless items: ${pipelineCounts.datelessCount ?? 0} (${pipelineCounts.datelessDroppedCount ?? 0} dropped).`
   );
 
   if (droppedArtifacts.length > 0) {

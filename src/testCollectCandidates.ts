@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseFeedItems, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+import { calculateRecencyScore, finalizeCandidates, isRecentEnough, parseFeedItems, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
 
 const htmlSource = { name: "Example Blog", url: "https://blog.example.com/", kind: "html", tier: "tier1", sourceScore: 4 } as never;
 
@@ -164,5 +164,34 @@ assert.deepEqual(
   ["https://blog.example.com/docs/theming-reference"],
   "Without <main>/<article> every non-chrome anchor is eligible; trailing-slash duplicates collapse."
 );
+
+// PR-51: dateless / unparseable / future-dated items are not "recent".
+const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+assert.equal(isRecentEnough({ published_date: daysFromNow(-10) }, false), true, "A recent date passes whatever the flag.");
+assert.equal(isRecentEnough({ published_date: daysFromNow(-800) }, true), false, "An old date fails whatever the flag.");
+for (const [label, value] of [["blank", ""], ["unparseable", "last Tuesday-ish"], ["future", daysFromNow(40)]] as const) {
+  assert.equal(isRecentEnough({ published_date: value }, false), false, `${label} must not be treated as recent when dateless is disallowed.`);
+  assert.equal(isRecentEnough({ published_date: value }, true), true, `${label} passes as dateless when the flag allows it.`);
+  assert.equal(calculateRecencyScore(value), 2, `${label} must get the dateless recency score 2, not a freshness bonus.`);
+}
+assert.equal(calculateRecencyScore(daysFromNow(0.5)), 5, "A date within one day ahead (timezone skew) is still trusted.");
+assert.equal(calculateRecencyScore(daysFromNow(-5)), 5);
+
+const mk = (n: number, published_date: string, source = "Src") =>
+  ({ title: `Design systems article number ${n} on tokens`, url: `https://x.example.com/${source}/${n}`, source, published_date, snippet: "", cleanSummary: "", rawText: "", sourceTier: 1, sourceScore: 4 }) as never;
+const mixed = [mk(1, daysFromNow(-3)), mk(2, ""), mk(3, "garbage"), mk(4, daysFromNow(90))];
+const allowed = finalizeCandidates(mixed, { allowDateless: true });
+assert.equal(allowed.candidates.length, 4, "Dateless items pass through when allowed.");
+assert.equal(allowed.pipelineCounts.datelessCount, 3, "Dateless items are counted (blank + unparseable + future).");
+assert.equal(allowed.pipelineCounts.datelessDroppedCount, 0);
+assert.deepEqual(
+  allowed.candidates.filter((c) => c.recencyScore === 2).length,
+  3,
+  "All three dateless items are scored recency 2."
+);
+const strict = finalizeCandidates(mixed, { allowDateless: false });
+assert.equal(strict.candidates.length, 1, "Only the genuinely dated item survives in strict mode.");
+assert.equal(strict.pipelineCounts.datelessDroppedCount, 3);
+assert.equal(finalizeCandidates(mixed).candidates.length, 4, "Default (no flag, no env) lets dateless items through.");
 
 console.log("Collect candidates test passed.");
