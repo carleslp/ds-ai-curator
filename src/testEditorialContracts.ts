@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { validateSectionContracts } from "./editorialContracts.js";
+import { buildEditorialContexts } from "./editorialContexts.js";
+import type { CandidateSignal } from "./editorialThesis.js";
+import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
 import type { Digest, Resource } from "./emailTemplate.js";
 
 // PR-17: whyItMatters() used to embed resource.directDesignSystemEvidence
@@ -70,5 +73,56 @@ assert.equal(
   true,
   "Clean resource copy with no machinery vocabulary should still pass machineryLeakPass."
 );
+
+// PR-39: a tension-honesty mismatch is a recorded warning, not a violation.
+// As a violation it could not be repaired per section, so one "but" in
+// Supporting Signals replaced all seven sections with templates.
+const inventedTension = "appears to invent tension";
+const missingTension = "should surface a real counter-current";
+const contractCleanDigest: Digest = {
+  ...digestWith([resource({})]),
+  editorsPick: resource({ title: "Component contracts", url: "https://example.com/contracts" }),
+  supportingSignals: ["Token names carry intent, but raw values still leak through."],
+  suggestedExperiment: "Because agents read component docs, start with one button and write down its variant rules.",
+  teamDiscussionQuestions: ["Which rule is still tribal knowledge?", "Who owns the contract?"],
+  nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting reaches generated branches."]
+};
+
+const inventedResult = validateSectionContracts(contractCleanDigest, null);
+assert.equal(inventedResult.tensionHonesty.conformant, false);
+assert.deepEqual(inventedResult.sectionContractViolations, [], "Invented tension must not be a violation.");
+assert.ok(inventedResult.sectionContractWarnings.some((warning) => warning.includes(inventedTension)), "Invented tension must still be recorded.");
+
+const contradictedSignal = { evidence: [{ stance: "contradicts" }] } as unknown as CandidateSignal;
+const missingResult = validateSectionContracts(
+  { ...contractCleanDigest, supportingSignals: ["Token names carry intent."] },
+  contradictedSignal
+);
+assert.deepEqual(missingResult.sectionContractViolations, [], "Missing tension must not be a violation.");
+assert.ok(missingResult.sectionContractWarnings.some((warning) => warning.includes(missingTension)), "Missing tension must still be recorded.");
+
+const conformantResult = validateSectionContracts(contractCleanDigest, contradictedSignal);
+assert.ok(
+  !conformantResult.sectionContractWarnings.some((warning) => warning.includes(inventedTension) || warning.includes(missingTension)),
+  "Conformant tension must not warn."
+);
+
+const layered = applyEditorialWritingLayer(
+  contractCleanDigest,
+  buildEditorialContexts({
+    leadSignal: null,
+    editorsPick: contractCleanDigest.editorsPick,
+    resources: contractCleanDigest.resources
+  }),
+  null
+);
+assert.deepEqual(layered.editorialWritingLayer.templatedSections, [], "A tension mismatch alone must not template any section.");
+assert.deepEqual(layered.digest.supportingSignals, contractCleanDigest.supportingSignals);
+
+// The real contract checks still produce violations.
+const stillViolating = validateSectionContracts({ ...contractCleanDigest, theSignal: "The top candidate won. Two. Three." }, null);
+assert.equal(stillViolating.sectionContracts.theSignal.machineryLeakPass, false);
+assert.equal(stillViolating.sectionContracts.theSignal.ownershipPresencePass, false);
+assert.equal(stillViolating.sectionContractViolations.length, 2);
 
 console.log("Editorial contracts test passed.");

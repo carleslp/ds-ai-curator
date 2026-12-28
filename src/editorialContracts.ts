@@ -494,17 +494,22 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
     return messages;
   });
 
+  const sectionContractWarnings = redundancyMatrix
+    .filter((entry) => entry.warning)
+    .map((entry) => `${entry.pair} overlap is ${entry.score}.`);
+
+  // PR-39: a recorded warning, not a violation. surfacedTension is a keyword
+  // match ("but", "risk", "unless", ...), too weak a signal to act on, and any
+  // violation left after per-section repair makes applyEditorialWritingLayer()
+  // replace ALL seven sections with templates. The mismatch stays visible here
+  // and in `tensionHonesty`.
   if (!tensionHonesty.conformant) {
-    sectionContractViolations.push(
+    sectionContractWarnings.push(
       tensionHonesty.hadContradictingEvidence
         ? "Supporting Signals should surface a real counter-current because contradicting material exists."
         : "Supporting Signals appears to invent tension even though no contradicting material exists."
     );
   }
-
-  const sectionContractWarnings = redundancyMatrix
-    .filter((entry) => entry.warning)
-    .map((entry) => `${entry.pair} overlap is ${entry.score}.`);
 
   // PR-23, measurement only — see the comment on redundancyEnforcementLog.
   const redundancyEnforcementLog = redundancyMatrix
