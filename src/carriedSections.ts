@@ -15,8 +15,8 @@ export type CarriedSectionDebug = {
   // Contract verdict on originalText.
   originalCheck: SectionContractResult;
   removed: string[];
-  // Supporting Signals only: items removed because they cite an article the
-  // issue does not show, with the name they cite. A subset of `removed`.
+  // The Signal and Supporting Signals only: text removed because it cites an
+  // article the issue does not show, with the name it cites. Part of `removed`.
   untraceable?: { text: string; cites: string }[];
 };
 
@@ -115,10 +115,36 @@ function hiddenCitation(signal: string, displayed: readonly Named[], hidden: rea
   return [...sources].find((source) => source && !displayed.some((item) => item.source === source) && citesSource(rest, source));
 }
 
-// A supporting signal is a claim about an article, so the article has to be in
-// the issue. What shows is known only once the issue is assembled, which is why
-// this runs after prepareCarriedSections(). Removal only, as there.
-export function dropUntraceableSignals(carried: CarriedSections, displayed: readonly Named[], hidden: readonly Named[]): CarriedSections {
+// The Signal is cut before the first sentence that cites a hidden article: as in
+// prepareCarriedSections(), no sentence is published without the ones before it.
+function dropUntraceableSignal(carried: CarriedSections, displayed: readonly Named[], hidden: readonly Named[]): CarriedSections {
+  const sentences = splitSentences(carried.theSignal);
+  const cited = sentences.map((text) => hiddenCitation(text, displayed, hidden));
+  const first = cited.findIndex(Boolean);
+  if (first < 0) return carried;
+
+  const before = carried.debug.theSignal;
+  return {
+    ...carried,
+    theSignal: sentences.slice(0, first).join(" "),
+    debug: {
+      ...carried.debug,
+      theSignal: {
+        ...before,
+        status: first === 0 ? "omitted" : "repaired",
+        removed: [...before.removed, ...sentences.slice(first)],
+        untraceable: [{ text: sentences[first], cites: cited[first]! }]
+      }
+    }
+  };
+}
+
+// The Signal and each supporting signal are claims about articles, so those
+// articles have to be in the issue. What shows is known only once the issue is
+// assembled, which is why this runs after prepareCarriedSections(). Removal
+// only, as there.
+export function dropUntraceableSignals(original: CarriedSections, displayed: readonly Named[], hidden: readonly Named[]): CarriedSections {
+  const carried = dropUntraceableSignal(original, displayed, hidden);
   const untraceable = carried.supportingSignals.flatMap((text) => {
     const cites = hiddenCitation(text, displayed, hidden);
     return cites ? [{ text, cites }] : [];

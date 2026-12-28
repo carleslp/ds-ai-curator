@@ -186,6 +186,29 @@ assert.equal(fallback.result.mode, "candidateFallback");
 assert.deepEqual([fallback.pick, ...fallback.others].filter(Boolean), [bradFrost.source]);
 rankDown = false;
 
+// --- The Signal names only what is shown (PR-122) ---
+
+const ownSignal = theSignal;
+omitted = [sparkbox.title];
+theSignal = "Component contracts now decide whether agents reuse a system. The Sparkbox Foundry article shows how teams write them.";
+const trimmed = await run();
+assert.ok(trimmed.html.includes("Component contracts now decide whether agents reuse a system."));
+assert.ok(!trimmed.html.includes("Sparkbox Foundry"));
+assert.equal(trimmed.result.editorialWritingLayer.carriedSections?.theSignal.status, "repaired");
+assert.equal(trimmed.result.degraded, false);
+// With the article shown, the same Signal is published whole.
+omitted = [];
+assert.ok((await run()).html.includes("The Sparkbox Foundry article shows how teams write them."));
+// Nothing left: the section is missing and the run says so. Never a template.
+omitted = [sparkbox.title];
+theSignal = "The Sparkbox Foundry article shows how teams write contracts.";
+const unsigned = await run();
+assert.equal(unsigned.result.digest.theSignal, "");
+assert.equal(unsigned.result.degraded, true);
+assert.match(unsigned.result.degradedReason, /theSignal/);
+omitted = [];
+theSignal = ownSignal;
+
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);
 report("Issue depth test passed.");
