@@ -534,6 +534,17 @@ function feedLink(block: string, sourceUrl: string): string | undefined {
   return hrefLink ? absoluteUrl(hrefLink, sourceUrl) : undefined;
 }
 
+// Scraped cards carry no date, but many blogs put it in the URL
+// (/changelog/2026-03-06-title/, /2026/03/06/title). Only a full, real date
+// counts: a year and month alone would invent the day.
+export function dateFromUrl(url: string): string {
+  const [, year, , month, day] = url.match(/\/(20\d\d)([-/])(\d\d)\2(\d\d)(?=[-/?#]|$)/) ?? [];
+  if (!year) return "";
+  const iso = `${year}-${month}-${day}`;
+  const time = Date.parse(iso);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(iso) ? iso : "";
+}
+
 export function parseFeedItems(xml: string, source: CuratedSource): UnscoredCandidateResource[] {
   const blocks = [
     ...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi),
@@ -572,7 +583,7 @@ export function parseFeedItems(xml: string, source: CuratedSource): UnscoredCand
         title: displayTitle,
         url,
         source: source.name,
-        published_date: publishedDate ?? "",
+        published_date: publishedDate ?? dateFromUrl(url),
         snippet: cleanSummary,
         cleanSummary,
         rawText: cleanText(rawSnippet),
@@ -725,7 +736,7 @@ export function parseHtmlItems(html: string, source: CuratedSource): UnscoredCan
         title,
         url,
         source: source.name,
-        published_date: "",
+        published_date: dateFromUrl(url),
         snippet,
         cleanSummary: snippet,
         rawText: snippet ? `${title} ${snippet}` : title,

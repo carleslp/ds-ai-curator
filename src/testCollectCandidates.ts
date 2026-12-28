@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calculateRecencyScore, capPerSourceFamily, sourceFamily, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+import { calculateRecencyScore, capPerSourceFamily, sourceFamily, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml, dateFromUrl } from "./collectCandidates.js";
 
 const htmlSource = { name: "Example Blog", url: "https://blog.example.com/", kind: "html", tier: "tier1", sourceScore: 4 } as never;
 
@@ -206,6 +206,34 @@ for (const [value, expected] of [["365", [1, 2, 3, 4]], ["30", [4]], ["", [1, 4]
   assert.deepEqual(numbers(aged), expected, `CURATOR_MAX_AGE_DAYS="${value}"`);
 }
 delete process.env.CURATOR_MAX_AGE_DAYS;
+
+// PR-107: the nine-month-old lead of the 2026-12-28 run. GitHub's changelog is
+// scraped as HTML, so the item had no date and no age window could drop it,
+// although its URL states the date.
+for (const [url, date] of [
+  ["https://github.blog/changelog/2026-03-06-figma-mcp-server-can-now-generate-design-layers-from-vs-code/", "2026-03-06"],
+  ["https://example.com/2026/11/05/tokens", "2026-11-05"],
+  ["https://example.com/2026-11-05", "2026-11-05"],
+  ["https://example.com/2026/11/tokens", ""],
+  ["https://example.com/2026-02-30-tokens", ""],
+  ["https://example.com/2026-13-01-tokens", ""],
+  ["https://example.com/2026-11/05-tokens", ""],
+  ["https://example.com/v12026-11-05/tokens", ""],
+  ["https://example.com/2026-11-051/tokens", ""]
+] as const) {
+  assert.equal(dateFromUrl(url), date, url);
+}
+const changelogPage = `<main>
+<a href="/changelog/2026-03-06-figma-mcp-server-can-now-generate-design-layers-from-vs-code/">Figma MCP server can now generate design layers from VS Code</a>
+<a href="/changelog/${daysFromNow(-6).slice(0, 10)}-code-connect/">Code Connect files are checked in pull requests</a>
+<a href="/changelog/an-undated-entry/">An undated entry about design tokens</a>
+</main>`;
+const changelogItems = parseHtmlItems(changelogPage, { name: "GitHub Blog", url: "https://github.blog/changelog/", kind: "html", tier: 2, sourceScore: 4 });
+assert.deepEqual(changelogItems.map(({ published_date }) => published_date), ["2026-03-06", daysFromNow(-6).slice(0, 10), ""]);
+const changelogOut = finalizeCandidates(changelogItems);
+assert.deepEqual(changelogOut.candidates.map(({ title }) => title.split(" ")[0]).sort(), ["An", "Code"]);
+assert.equal(changelogOut.pipelineCounts.staleDroppedCount, 1);
+assert.equal(changelogOut.pipelineCounts.datelessCount, 1);
 
 // PR-48: per-source success counts VALID items, not raw links.
 const feedSrc = { name: "F", kind: "rss" } as never;
