@@ -1,4 +1,4 @@
-import type { CandidateResource } from "./collectCandidates.js";
+import { scrapingArtifactReason, type CandidateResource } from "./collectCandidates.js";
 import type { EditorialBrief } from "./editorialBrief.js";
 import type { EditorialQualification } from "./editorialQualification.js";
 import type { EditorialRoleAssignment, EditorialRoleDebug, EditorialRoleFit } from "./editorialRoles.js";
@@ -92,9 +92,10 @@ type Stage1Survivor = {
 type Stage2Judged = {
   survivor: Stage1Survivor;
   bodyFetched: boolean;
-  // The extracted article body, retained so the reader-facing justification can
-  // be written from it rather than from the selection counts.
-  body: string;
+  // Written from the article body, never from the selection counts. At least one
+  // of the two is non-empty.
+  whyWorthYourTime: string;
+  readerTakeaway: string;
   thesisTermMatches: number;
   connectedToThesis: boolean;
   teachingSignalCount: number;
@@ -114,6 +115,9 @@ type LearningRecommendationInput = {
   allResources?: CandidateResource[];
   selectionDecisions: EditorialSelectionDecision[];
   editorialRoles?: EditorialRoleDebug;
+  // The articles the relevance judge read and backed with a verified quote. Set
+  // only when it judged every item in enforce mode; nothing else is recommended.
+  verifiedUrls?: ReadonlySet<string>;
 };
 
 type ScoredLearningCandidate = {
@@ -553,6 +557,20 @@ function stage1MetadataShortlist(
       continue;
     }
 
+    if (input.verifiedUrls && !input.verifiedUrls.has(candidate.url)) {
+      reject("Skipped because the relevance judge did not back it with a verified quote from the article.");
+      continue;
+    }
+    const titleProblem = scrapingArtifactReason(candidate.title);
+    if (titleProblem) {
+      reject(`Skipped by Stage 1 metadata: ${titleProblem}`);
+      continue;
+    }
+    if (!cleanText(candidate.cleanSummary || candidate.snippet)) {
+      reject("Skipped by Stage 1 metadata: the source gave no teaser or summary.");
+      continue;
+    }
+
     const genre = nonTeachingGenre(candidate);
     if (genre) {
       reject(`Skipped by Stage 1 metadata: ${genre}.`);
@@ -616,11 +634,24 @@ async function stage2BodyJudgment(
       return;
     }
 
+    // Both lines come from the article itself. With neither, the card would be a
+    // bare title that gives no reason to read it.
+    const why = writeWhyWorthYourTime(body);
+    const readerTakeaway = writeReaderTakeaway(body, why.evidence);
+    if (!why.text && !readerTakeaway) {
+      rejected.push({
+        ...survivorRef(survivor),
+        reason: "Skipped in Stage 2 because the article has no sentence that shows why it is worth the time."
+      });
+      return;
+    }
+
     const score = thesisTermMatches * 8 + teachingSignalCount * 5 + (directlyConnected ? 15 : 0);
     judged.push({
       survivor,
       bodyFetched: true,
-      body,
+      whyWorthYourTime: why.text,
+      readerTakeaway,
       thesisTermMatches,
       connectedToThesis,
       teachingSignalCount,
@@ -679,7 +710,7 @@ async function selectRoleBasedRecommendation(
   judged.sort((a, b) => b.score - a.score);
   const best = judged[0] ?? null;
   const nullReason =
-    "No Teaching candidate survived Stage 2 body analysis (thesis-connection + teaching comparison on the fetched article), so Recommended Reading was omitted instead of falling back to evidence, docs, or changelogs.";
+    "No Teaching candidate passed every check (see teachingCandidatesRejected), so Recommended Reading was omitted instead of falling back to evidence, docs, or changelogs.";
 
   if (!best) {
     return baseLearningDebug({
@@ -696,7 +727,6 @@ async function selectRoleBasedRecommendation(
     });
   }
 
-  const whyWorthYourTime = writeWhyWorthYourTime(best.body);
   const recommendation = recommendationFor(
     {
       candidate: best.survivor.candidate,
@@ -707,8 +737,8 @@ async function selectRoleBasedRecommendation(
       reasons: [`the fetched article ${best.reason}`, best.survivor.teachingFit.reason]
     },
     input,
-    whyWorthYourTime.text,
-    writeReaderTakeaway(best.body, whyWorthYourTime.evidence)
+    best.whyWorthYourTime,
+    best.readerTakeaway
   );
   const whyItWon = `${best.survivor.candidate.title} became Recommended Reading because its fetched article body ${best.reason} — the strongest thesis-connected teaching artifact after Stage 2.`;
 
@@ -717,22 +747,19 @@ async function selectRoleBasedRecommendation(
   // in digestService.ts without re-running Stage 2 (PR-30).
   const runnerUp = judged[1] ?? null;
   const runnerUpRecommendation = runnerUp
-    ? (() => {
-        const runnerUpWhyWorthYourTime = writeWhyWorthYourTime(runnerUp.body);
-        return recommendationFor(
-          {
-            candidate: runnerUp.survivor.candidate,
-            score: runnerUp.score,
-            relationScore: runnerUp.thesisTermMatches,
-            teachingScore: runnerUp.teachingSignalCount,
-            avoidPenalty: 0,
-            reasons: [`the fetched article ${runnerUp.reason}`, runnerUp.survivor.teachingFit.reason]
-          },
-          input,
-          runnerUpWhyWorthYourTime.text,
-          writeReaderTakeaway(runnerUp.body, runnerUpWhyWorthYourTime.evidence)
-        );
-      })()
+    ? recommendationFor(
+        {
+          candidate: runnerUp.survivor.candidate,
+          score: runnerUp.score,
+          relationScore: runnerUp.thesisTermMatches,
+          teachingScore: runnerUp.teachingSignalCount,
+          avoidPenalty: 0,
+          reasons: [`the fetched article ${runnerUp.reason}`, runnerUp.survivor.teachingFit.reason]
+        },
+        input,
+        runnerUp.whyWorthYourTime,
+        runnerUp.readerTakeaway
+      )
     : null;
 
   return baseLearningDebug({

@@ -73,7 +73,7 @@ import {
   type LearningRecommendationDebug
 } from "./learningRecommendation.js";
 import { groqApiKey } from "./groqConfig.js";
-import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, toJudgeItem, verifiedExcerpts, type JudgeDebug } from "./relevanceJudge.js";
+import { applyJudgeVerdicts, articleEvidenceUrls, judgeCandidates, judgeModeFromEnv, teachingEvidenceUrls, toJudgeItem, verifiedExcerpts, type JudgeDebug } from "./relevanceJudge.js";
 import { emptyBodyFetchTelemetry, loadShortlistBodies, type BodyFetchTelemetry } from "./shortlistBodies.js";
 import { truncateText } from "./textUtils.js";
 import {
@@ -1359,7 +1359,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         editorialQualification,
         allResources: recentCandidatePool.filter(({ url }) => !judgeRemoved.has(normalizeUrl(url))),
         selectionDecisions: selectionResult.decisions,
-        editorialRoles
+        editorialRoles,
+        ...(judgeMode === "enforce" && judge.status === "ok" ? { verifiedUrls: teachingEvidenceUrls(judge.verdicts) } : {})
       },
       recommendedReadingBodyFetchDisabled() ? { fetchArticleBody: async () => null } : {}
     );

@@ -307,6 +307,37 @@ assert.ok(
   !/no qualified resources were available/i.test(roleLearningRecommendation.nullReason),
   "Learning Recommendation should not claim no qualified resources were available when a Teaching candidate exists."
 );
+// PR-130: Recommended Reading needs an article the judge verified, a real title,
+// a teaser and a reason to read. Without them it is omitted, with the reason.
+const essayUrl = "https://medium.com/design-systems/who-are-we-writing-for-now";
+const recommend = async (change: Partial<(typeof roleFixtureCandidates)[number]> = {}, body = roleFixtureBodies[essayUrl], verifiedUrls?: Set<string>) => {
+  const changed = roleFixtureCandidates.map((item) => (item.url === essayUrl ? { ...item, ...change } : item));
+  const debug = await selectLearningRecommendation(
+    {
+      editorialBrief: roleLearningBrief,
+      thesis: null,
+      evidence: [],
+      qualifiedResources: changed,
+      editorialQualification: roleQualification.editorialQualification,
+      allResources: changed,
+      selectionDecisions: roleSelection.decisions,
+      editorialRoles,
+      verifiedUrls
+    },
+    { fetchArticleBody: async () => body }
+  );
+  return { title: debug.recommendedReading?.title, rejected: debug.teachingCandidatesRejected.find(({ url }) => url === essayUrl)?.reason ?? "" };
+};
+assert.equal((await recommend({}, undefined, new Set([essayUrl]))).title, "Who Are We Writing For Now?");
+for (const [label, result, reason] of [
+  ["not verified by the judge", await recommend({}, undefined, new Set()), /verified quote/],
+  ["title is a button label", await recommend({ title: "Session details" }), /navigation\/section label/],
+  ["no teaser", await recommend({ snippet: "", cleanSummary: "" }), /no teaser/],
+  ["nothing to say why", await recommend({}, "Design System documentation is becoming operational knowledge that agents act on, and component metadata is structured. ".repeat(3)), /worth the time/]
+] as const) {
+  assert.equal(result.title, undefined, label);
+  assert.match(result.rejected, reason, label);
+}
 const thesisInput = [
   candidate({
     title: "Reasoning for Mobile User Experience with LLM Agents",

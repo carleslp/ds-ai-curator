@@ -185,7 +185,17 @@ export function applyJudgeVerdicts<T extends { url: string }>(
 // URLs whose article text the judge read and kept on a verified quote. Selection
 // accepts this in place of the checks that look for keywords in the teaser.
 export function articleEvidenceUrls(verdicts: readonly JudgeVerdict[]): Set<string> {
-  const proven = (v: JudgeVerdict) => v.verdict === "keep" && v.dsQuoteVerified && v.articleRead;
+  return provenUrls(verdicts, ["keep"]);
+}
+
+// The same evidence for Recommended Reading, where a borderline counts too: what
+// usually holds one back is a missing AI angle, which Teaching does not need.
+export function teachingEvidenceUrls(verdicts: readonly JudgeVerdict[]): Set<string> {
+  return provenUrls(verdicts, ["keep", "borderline"]);
+}
+
+function provenUrls(verdicts: readonly JudgeVerdict[], labels: readonly JudgeVerdictLabel[]): Set<string> {
+  const proven = (v: JudgeVerdict) => labels.includes(v.verdict) && v.dsQuoteVerified && v.articleRead;
   const urls = new Set(verdicts.filter(proven).map(({ url }) => url));
   for (const v of verdicts) if (!proven(v)) urls.delete(v.url);
   return urls;

@@ -24,7 +24,7 @@ const BODY_MARK = "Every design system component publishes a contract that names
 // Reading wants it even when selection never saw it.
 const THESIS_TEXT = "<p>For example, agents need structured design system context before they can act safely in a review.</p>";
 const page = (n: number) =>
-  `<html><body><article><h1>Article ${n}</h1>${`<p>${BODY_MARK}, and an agent reads that contract over MCP before it writes any React code for page ${n}.</p>`.repeat(6)}${n === 1 ? THESIS_TEXT : ""}</article></body></html>`;
+  `<html><body><article><h1>Article ${n}</h1>${`<p>${BODY_MARK}, and an agent reads that contract over MCP before it writes any React code for page ${n}.</p>`.repeat(6)}${n === 1 ? THESIS_TEXT : ""}${n === 3 ? "<p>For example, the contract names every variant the agent may use.</p>" : ""}</article></body></html>`;
 
 process.env.VERCEL = "1"; // in-memory thesis ledger
 process.env.GEMINI_API_KEY = "test-key";
@@ -40,6 +40,7 @@ let judgeDown = false;
 let rankDown = false;
 // Titles the mocked judge rejects; it keeps everything else.
 let rejectedTitles: string[] = [];
+let borderlineTitles: string[] = [];
 // Titles the mocked ranking model leaves out of its answer.
 let omittedTitles: string[] = [];
 let pageResponse: (index: number) => Response | Promise<Response> = () => new Response("", { status: 404 });
@@ -92,7 +93,7 @@ function judgeReply(prompt: string): string {
       specificity: 4,
       audienceFit: 4,
       reason: "JUDGE-REASON",
-      verdict: rejectedTitles.includes(title) ? "reject" : "keep"
+      verdict: rejectedTitles.includes(title) ? "reject" : borderlineTitles.includes(title) ? "borderline" : "keep"
     }))
   );
 }
@@ -284,6 +285,20 @@ assert.ok(!enforced.result.editorialSelection.some(({ url }) => url === accessib
 assert.equal(enforced.result.learningRecommendation.recommendedReading?.title, walkthrough.title);
 assert.ok(!JSON.stringify(enforced.result.learningRecommendation.teachingCandidatesConsidered).includes(accessibility.url));
 assert.ok(!enforced.html.includes("JUDGE-REASON"));
+
+// PR-130: a borderline the judge read and quoted can still teach. Without a
+// verified quote nothing is recommended, and the reason is recorded.
+borderlineTitles = [walkthrough.title];
+assert.equal((await run()).result.learningRecommendation.recommendedReading?.title, walkthrough.title);
+const trueQuote = dsQuote;
+dsQuote = "Our design system team invented this sentence";
+const unverified = (await run()).result;
+assert.equal(unverified.judge.status, "ok");
+assert.equal(unverified.digest.learningRecommendation, null);
+assert.match(unverified.learningRecommendation.teachingCandidatesRejected.find(({ url }) => url === walkthrough.url)?.reason ?? "", /verified quote/);
+assert.match(unverified.learningRecommendation.nullReason, /teachingCandidatesRejected/);
+dsQuote = trueQuote;
+borderlineTitles = [];
 
 // PR-109: articles the judge read and kept are not discarded for sharing one
 // of the fixed contribution sentences. Without the judge they still are.
