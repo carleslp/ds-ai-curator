@@ -1156,14 +1156,16 @@ export function redactGroqSecrets(text: string, apiKey?: string): string {
 
 // Returns the raw JSON text of the first choice. Same timeout and single-retry
 // policy as Gemini (fetchWithSingleRetry). Throws on any failure; never patches.
+// A model that refuses response_format is asked once more without it (PR-128);
+// the callers' JSON and schema checks are what the answer has to pass either way.
+// `onFormatRefused` receives the first request's error.
 export async function callGroqJson(
   messages: { role: "system" | "user"; content: string }[],
-  options: { apiKey: string; signal?: AbortSignal; temperature?: number }
+  options: { apiKey: string; signal?: AbortSignal; temperature?: number; onFormatRefused?: (error: string) => void }
 ): Promise<string> {
   const { apiKey } = options;
-  let fetched: { response: Response; retried: boolean };
-  try {
-    fetched = await fetchWithSingleRetry(
+  const request = (jsonMode: boolean) =>
+    fetchWithSingleRetry(
       groqEndpoint,
       {
         method: "POST",
@@ -1171,22 +1173,33 @@ export async function callGroqJson(
         body: JSON.stringify({
           model: groqModel(),
           messages,
-          response_format: { type: "json_object" },
+          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
           ...(options.temperature !== undefined ? { temperature: options.temperature } : {})
         })
       },
       { signal: options.signal }
-    );
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Groq request failed before a response: ${redactGroqSecrets(reason, apiKey)}`);
+    ).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Groq request failed before a response: ${redactGroqSecrets(reason, apiKey)}`);
+    });
+  const failure = async ({ response, retried }: { response: Response; retried: boolean }) => {
+    const body = redactGroqSecrets(await response.text(), apiKey);
+    return {
+      message: `Groq request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body.slice(0, 300)}`,
+      formatRefused: response.status === 400 && body.includes("response_format")
+    };
+  };
+
+  let fetched = await request(true);
+  if (!fetched.response.ok) {
+    const first = await failure(fetched);
+    if (!first.formatRefused) throw new Error(first.message);
+    console.warn(`${first.message}. Asking again without response_format.`);
+    options.onFormatRefused?.(first.message);
+    fetched = await request(false);
+    if (!fetched.response.ok) throw new Error((await failure(fetched)).message);
   }
-  const { response, retried } = fetched;
-  if (!response.ok) {
-    const body = redactGroqSecrets(await response.text(), apiKey).slice(0, 300);
-    throw new Error(`Groq request failed with HTTP ${response.status}${retried ? " (after 1 retry)" : ""}: ${body}`);
-  }
-  const payload = await response.json();
+  const payload = await fetched.response.json();
   const choice = payload.choices?.[0];
   const text = choice?.message?.content;
   if (typeof text !== "string" || !text) {
@@ -1200,7 +1213,8 @@ export async function callGroqJson(
 
 export async function rankAndSummarizeWithGroq(
   candidates: CandidateResource[],
-  articleRead?: ReadonlySet<string>
+  articleRead?: ReadonlySet<string>,
+  onFormatRefused?: (error: string) => void
 ): Promise<RankAndSummarizeResult> {
   const apiKey = groqApiKey();
   if (!apiKey) {
@@ -1216,7 +1230,7 @@ export async function rankAndSummarizeWithGroq(
       },
       { role: "user", content: buildPrompt(candidates, articleRead) }
     ],
-    { apiKey }
+    { apiKey, onFormatRefused }
   );
   let parsed: unknown;
   try {

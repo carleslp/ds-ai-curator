@@ -65,9 +65,13 @@ Groq is a failover, never the primary. It is inert unless `GROQ_API_KEY` is set,
 | Variable | Meaning | Default |
 |---|---|---|
 | `GROQ_API_KEY` | Enables the failover. Sent only in the `Authorization` header. | unset (no Groq calls) |
-| `GROQ_MODEL` | Groq model id | `llama-3.3-70b-versatile` |
+| `GROQ_MODEL` | Groq model id. Overrides the default | `openai/gpt-oss-120b` |
 | `FORCE_GEMINI_FAIL` | `1` makes every Gemini call fail before a request is sent. Ignored when `NODE_ENV=production`. | unset |
 | `ALLOW_FORCE_GEMINI_FAIL` | `1` lets `FORCE_GEMINI_FAIL` work under `NODE_ENV=production`. Do not set it on a deployment. | unset |
+
+Groq renames and retires models. The previous default, `llama-3.3-70b-versatile`, was shut down on 2026-08-16 and now answers HTTP 404 `model_not_found`. If you see that error, pick a current production model from console.groq.com/docs/models, set `GROQ_MODEL` and redeploy.
+
+Requests ask for `response_format: json_object`. If the model refuses that with an HTTP 400 that names `response_format`, the same request goes out once more without it, and the answer has to pass the same JSON and schema checks. For ranking, `providerAttempts` then shows `groq: failed` followed by the result of the second request. For the judge it is only in the function log. Whether `openai/gpt-oss-120b` accepts the setting has not been checked with a real request.
 
 Order for ranking: OpenAI (if its key is set), Gemini, then Groq. For the relevance judge: Gemini, then Groq, per chunk. Same prompt, same timeout and single retry, same validation. A Groq answer that is not valid JSON, is cut off, or fails the schema is rejected, not repaired. Quote verification and the design-system anchor apply to Groq verdicts unchanged.
 
@@ -87,4 +91,4 @@ Groq's free tier was about 30 requests per minute and about 1,000 requests per d
 
 ### Quality is UNPROVEN
 
-Groq output quality is **UNPROVEN**. The tests are offline with mocked responses; they show the wiring, not that `llama-3.3-70b-versatile` writes an issue that passes the editorial checks. Treat it as proven only after a real `force_failover.mjs` run where the issue reads correctly, `judge.telemetry.quotesFailed` is 0 or explained, and the carried-section checks (`editorialWritingLayer.carriedSections`) are clean. Until then, a Groq-written issue should be read before it is sent.
+Groq output quality is **UNPROVEN**. The tests are offline with mocked responses; they show the wiring, not that `openai/gpt-oss-120b` writes an issue that passes the editorial checks. Treat it as proven only after a real `force_failover.mjs` run where the issue reads correctly, `judge.telemetry.quotesFailed` is 0 or explained, and the carried-section checks (`editorialWritingLayer.carriedSections`) are clean. Until then, a Groq-written issue should be read before it is sent.

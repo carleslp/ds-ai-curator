@@ -1099,7 +1099,9 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   if (groqApiKey()) {
     try {
       console.log("Falling back to failover provider: Groq.");
-      const result = await rankAndSummarizeWithGroq(filteredCandidates, articleRead);
+      const result = await rankAndSummarizeWithGroq(filteredCandidates, articleRead, (error) =>
+        providerAttempts.push({ provider: "groq", status: "failed", error })
+      );
       providerAttempts.push({ provider: "groq", status: "success" });
       return {
         digest: result.digest,

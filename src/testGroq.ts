@@ -148,7 +148,7 @@ const [call] = groqCalls;
 assert.equal(call.url, "https://api.groq.com/openai/v1/chat/completions");
 assert.equal(call.headers.Authorization, `Bearer ${GROQ_KEY}`);
 assert.ok(!call.url.includes(GROQ_KEY) && !/[?&]key=/.test(call.url), "key never in the URL");
-assert.equal(call.body.model, "llama-3.3-70b-versatile");
+assert.equal(call.body.model, "openai/gpt-oss-120b");
 assert.deepEqual(call.body.response_format, { type: "json_object" });
 assert.ok(call.body.messages[0].content.includes('"trend_summary"'), "the schema reaches a json_object call");
 assert.ok(!everywhere(failover).includes(GROQ_KEY), "key must not appear in telemetry or logs");
@@ -159,6 +159,39 @@ process.env.GROQ_MODEL = "llama-3.1-8b-instant";
 await run();
 assert.equal(groqCalls[0].body.model, "llama-3.1-8b-instant");
 delete process.env.GROQ_MODEL;
+
+// PR-128: a model that refuses response_format is asked once more without it.
+// Both requests are on record, and the answer passes the same checks.
+const formatRefusal = () =>
+  new Response(JSON.stringify({ error: { message: `response_format is not supported for this model ${GROQ_KEY}`, type: "invalid_request_error" } }), { status: 400 });
+const unlessJsonMode = (answer: (prompt: string) => Response) => (prompt: string) =>
+  groqCalls.at(-1)!.body.response_format ? formatRefusal() : answer(prompt);
+groqAnswer = unlessJsonMode((prompt) => groqReply(rankReply(prompt)));
+const plain = await run();
+assert.equal(plain.result.providerUsed, "groq");
+assert.deepEqual(groqCalls.map(({ body }) => "response_format" in body), [true, false]);
+assert.deepEqual(groqCalls[1].body.messages, groqCalls[0].body.messages);
+assert.deepEqual(
+  plain.result.providerAttempts.map(({ provider, status }) => `${provider}:${status}`),
+  ["gemini:failed", "groq:failed", "groq:success"]
+);
+assert.match(plain.result.providerAttempts[1].error ?? "", /HTTP 400.*response_format/);
+assert.deepEqual(plain.result.providerFailures.map(({ provider }) => provider), ["gemini"], "Groq answered in the end");
+assert.ok(!everywhere(plain).includes(GROQ_KEY));
+// Once only, and an answer that is not the digest is still refused.
+for (const answer of [formatRefusal, () => groqReply("Sure! Here is your digest."), () => groqReply("{}")]) {
+  groqAnswer = unlessJsonMode(answer);
+  const refused = await run();
+  assert.equal(groqCalls.length, 2);
+  assert.equal(refused.result.providerUsed, null);
+  assert.deepEqual(refused.result.providerAttempts.map(({ provider, status }) => `${provider}:${status}`), ["gemini:failed", "groq:failed", "groq:failed"]);
+}
+// Any other 400 is not asked again (the retired default answered 404).
+for (const status of [400, 404]) {
+  groqAnswer = () => new Response("model_not_found", { status });
+  await run();
+  assert.equal(groqCalls.length, 1);
+}
 
 // Both down: the existing deterministic fallback, degraded, every failure kept.
 groqAnswer = () => new Response("upstream down", { status: 400 });
@@ -283,7 +316,7 @@ judgeGroq = (prompt) => groqVerdicts(prompt);
 judged = await judgeNow([judgeItem(0), judgeItem(1)]);
 assert.equal(judged.telemetry.status, "ok");
 assert.deepEqual(judged.telemetry.chunkProviders, ["groq"]);
-assert.equal(judged.telemetry.groqModel, "llama-3.3-70b-versatile");
+assert.equal(judged.telemetry.groqModel, "openai/gpt-oss-120b");
 assert.equal(judged.telemetry.model, "gemini-2.5-flash", "existing fields stay");
 assert.deepEqual(judged.verdicts.map(({ verdict }) => verdict), ["keep", "keep"]);
 assert.equal(judgeGroqCalls.length, 1);
@@ -293,6 +326,13 @@ assert.deepEqual(judgeCall.body.response_format, { type: "json_object" });
 assert.ok(judgeCall.body.messages.some((m: { content: string }) => m.content.startsWith("You are a strict relevance judge")));
 assert.ok(!judgeCall.url.includes(GROQ_KEY));
 assert.ok(!JSON.stringify(judged.telemetry).includes(GROQ_KEY));
+
+// The judge asks again without response_format too (PR-128).
+judgeGroq = (prompt) => (judgeGroqCalls.at(-1)!.body.response_format ? formatRefusal() : groqVerdicts(prompt));
+judged = await judgeNow([judgeItem(0)]);
+assert.deepEqual(judged.telemetry.chunkProviders, ["groq"]);
+assert.equal(judgeGroqCalls.length, 2);
+judgeGroq = (prompt) => groqVerdicts(prompt);
 
 // Per chunk: only the chunk Gemini failed goes to Groq.
 judgeGemini = (prompt) =>

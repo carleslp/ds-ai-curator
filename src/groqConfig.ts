@@ -2,7 +2,9 @@
 // GROQ_API_KEY is set, and even then it is only tried after every primary
 // provider that is configured has failed (see rankWithAvailableProvider).
 export const groqEndpoint = "https://api.groq.com/openai/v1/chat/completions";
-export const defaultGroqModel = "llama-3.3-70b-versatile";
+// Groq retires models: llama-3.3-70b-versatile stopped answering on 2026-08-16.
+// See console.groq.com/docs/models. GROQ_MODEL overrides this.
+export const defaultGroqModel = "openai/gpt-oss-120b";
 
 export function groqApiKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const key = env.GROQ_API_KEY?.trim();
