@@ -577,18 +577,73 @@ function enclosingCardHtml(html: string, linkStart: number, linkEnd: number): st
   return hrefs.size <= 1 ? best : "";
 }
 
+// [start, end) character ranges of every <tag>...</tag> element, nesting-aware.
+function elementRanges(html: string, tag: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const stack: number[] = [];
+  for (const match of html.matchAll(new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi"))) {
+    const index = match.index ?? 0;
+    if (match[1]) {
+      const start = stack.pop();
+      if (start !== undefined) ranges.push([start, index + match[0].length]);
+    } else if (!match[0].endsWith("/>")) {
+      stack.push(index);
+    }
+  }
+  return ranges;
+}
+
+function within(index: number, ranges: Array<[number, number]>): boolean {
+  return ranges.some(([start, end]) => index >= start && index < end);
+}
+
+function pageKey(url: string): string {
+  return url.replace(/#.*$/, "").replace(/\/$/, "");
+}
+
 export function parseHtmlItems(html: string, source: CuratedSource): UnscoredCandidateResource[] {
   const links = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+
+  // Site chrome is excluded by structure. <header>/<footer> inside an <article>
+  // are that article's own byline/headline block, so only chrome-level ones
+  // (outside any article) are excluded; <nav> and <aside> always are.
+  const articleRanges = elementRanges(html, "article");
+  const chromeRanges = [
+    ...elementRanges(html, "nav"),
+    ...elementRanges(html, "aside"),
+    ...[...elementRanges(html, "header"), ...elementRanges(html, "footer")].filter(
+      ([start]) => !within(start, articleRanges)
+    )
+  ];
+  const mainRanges = [...elementRanges(html, "main"), ...articleRanges];
+  const pageUrlKey = pageKey(source.url);
+  const seenUrls = new Set<string>();
 
   return links
     .map((match): UnscoredCandidateResource | undefined => {
       const attrs = match[1];
       const href = attrs.match(/\bhref=["']([^"']+)["']/i)?.[1];
-      if (!href) {
+      if (!href || href.trim().startsWith("#")) {
+        return undefined;
+      }
+
+      const linkIndex = match.index ?? 0;
+      if (within(linkIndex, chromeRanges)) {
+        return undefined;
+      }
+      if (mainRanges.length > 0 && !within(linkIndex, mainRanges)) {
         return undefined;
       }
 
       const url = absoluteUrl(href, source.url);
+      if (url) {
+        const parsed = new URL(url);
+        const isWebUrl = parsed.protocol === "http:" || parsed.protocol === "https:";
+        const isSiteRoot = parsed.pathname === "/" && !parsed.search;
+        if (!isWebUrl || isSiteRoot || pageKey(url) === pageUrlKey) {
+          return undefined;
+        }
+      }
       const ariaLabel = decodeEntities(attrs.match(/\baria-label=["']([^"']+)["']/i)?.[1] ?? "");
       let title = titleFromCardHtml(match[2]);
       if (title.length < 12 && ariaLabel.length >= 12) {
@@ -599,7 +654,13 @@ export function parseHtmlItems(html: string, source: CuratedSource): UnscoredCan
         return undefined;
       }
 
-      const linkStart = match.index ?? 0;
+      const urlKey = pageKey(url);
+      if (seenUrls.has(urlKey)) {
+        return undefined;
+      }
+      seenUrls.add(urlKey);
+
+      const linkStart = linkIndex;
       const card = enclosingCardHtml(html, linkStart, linkStart + match[0].length);
       const snippet = truncateText(firstParagraph(match[2], title) || firstParagraph(card, title), 280);
 
