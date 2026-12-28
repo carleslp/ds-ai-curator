@@ -765,7 +765,7 @@ export function applyEditorialWritingLayer(
     .filter(([, { status }]) => status === "omitted")
     .map(([sectionName]) => sectionName);
   for (const sectionName of omittedCarriedSections) {
-    rewriteReasons.push(`${sectionName}: omitted, the model's text failed the section contracts.`);
+    rewriteReasons.push(`${sectionName}: omitted, nothing in the model's text could be published.`);
   }
 
   let finalDigest = applySectionsToDigest(digest, finalSections);

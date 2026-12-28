@@ -1,5 +1,6 @@
 import { splitSentences, maxSignalSentences, validateSectionContracts, type SectionContractResult } from "./editorialContracts.js";
 import type { Digest } from "./emailTemplate.js";
+import { curatedSources } from "./sources.js";
 import { cleanText } from "./textUtils.js";
 
 // The model-written sections that go to the reader on a live run (PR-41).
@@ -14,7 +15,12 @@ export type CarriedSectionDebug = {
   // Contract verdict on originalText.
   originalCheck: SectionContractResult;
   removed: string[];
+  // Supporting Signals only: items removed because they cite an article the
+  // issue does not show, with the name they cite. A subset of `removed`.
+  untraceable?: { text: string; cites: string }[];
 };
+
+type Named = { title: string; source: string };
 
 export type CarriedSections = {
   theSignal: string;
@@ -67,6 +73,71 @@ export function prepareCarriedSections(digest: Digest): CarriedSections {
       theSignal: debugFor(original.theSignal, sentences, signal),
       supportingSignals: debugFor(original.supportingSignals, digest.supportingSignals, supporting),
       watchlist: debugFor(original.watchlist, digest.nextWeekWatchlist, watchlist)
+    }
+  };
+}
+
+const comparable = (value: string) => ` ${cleanText(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const pieceWords = "article|post|blog post|piece|essay|report|paper|study|newsletter|issue|episode|talk|guide|changelog|announcement|release notes";
+const citingVerbs = "warns|argues|says|reports|notes|shows|writes|explains|describes|claims|suggests|finds|documents|outlines|recommends|cautions";
+
+// Source names such as Cursor, Sidebar and Figma are also products or ordinary
+// words, so a name on its own is not a citation. Case matters for the same
+// reason: "a sidebar article" is not the newsletter.
+function citesSource(text: string, source: string): boolean {
+  const name = `(?<![\\p{L}\\p{N}])${escaped(source)}(?![\\p{L}\\p{N}])`;
+  return [
+    `${name}(?:['’]s)?\\s+(?:\\p{L}+\\s+)?(?:${pieceWords})\\b`,
+    `${name}\\s+(?:${citingVerbs})\\b`,
+    `\\b(?:[Aa]ccording to|[Vv]ia|(?:${pieceWords})\\s+(?:from|by|in|on|at))\\s+(?:the\\s+|The\\s+)?${name}`
+  ].some((pattern) => new RegExp(pattern, "u").test(text));
+}
+
+// The article or source a signal cites although the reader cannot see it.
+function hiddenCitation(signal: string, displayed: readonly Named[], hidden: readonly Named[]): string | undefined {
+  const shownTitles = displayed.map(({ title }) => comparable(title));
+  const text = comparable(signal);
+  const quoted = [...signal.matchAll(new RegExp(`\\b(?:${pieceWords}|titled|called)\\s+["“]([^"”]+)["”]`, "gi"))].map((match) => match[1]);
+
+  const title =
+    hidden.find((item) => {
+      const name = comparable(item.title);
+      // A title of one or two words is too likely to be plain language.
+      return name.trim().split(" ").length >= 3 && text.includes(name) && !shownTitles.some((shown) => shown.includes(name));
+    })?.title ?? quoted.find((name) => !shownTitles.some((shown) => shown.includes(comparable(name))));
+  if (title) return title;
+
+  // Displayed names come out first, so "GitHub Blog" cannot match a hidden "GitHub".
+  const shownNames = displayed.flatMap((item) => [cleanText(item.title), item.source]).sort((a, b) => b.length - a.length);
+  const rest = shownNames.filter(Boolean).reduce((value, name) => value.split(name).join(" | "), cleanText(signal));
+  const sources = new Set([...hidden, ...curatedSources.map(({ name }) => ({ source: name }))].map(({ source }) => source));
+  return [...sources].find((source) => source && !displayed.some((item) => item.source === source) && citesSource(rest, source));
+}
+
+// A supporting signal is a claim about an article, so the article has to be in
+// the issue. What shows is known only once the issue is assembled, which is why
+// this runs after prepareCarriedSections(). Removal only, as there.
+export function dropUntraceableSignals(carried: CarriedSections, displayed: readonly Named[], hidden: readonly Named[]): CarriedSections {
+  const untraceable = carried.supportingSignals.flatMap((text) => {
+    const cites = hiddenCitation(text, displayed, hidden);
+    return cites ? [{ text, cites }] : [];
+  });
+  if (untraceable.length === 0) return carried;
+
+  const supportingSignals = carried.supportingSignals.filter((text) => !untraceable.some((item) => item.text === text));
+  const before = carried.debug.supportingSignals;
+  return {
+    ...carried,
+    supportingSignals,
+    debug: {
+      ...carried.debug,
+      supportingSignals: {
+        ...before,
+        status: supportingSignals.length === 0 ? "omitted" : "repaired",
+        removed: [...before.removed, ...untraceable.map(({ text }) => text)],
+        untraceable
+      }
     }
   };
 }

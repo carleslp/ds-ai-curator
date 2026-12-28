@@ -22,7 +22,7 @@ import {
   emptyEditorialBrief,
   type EditorialBrief
 } from "./editorialBrief.js";
-import { prepareCarriedSections, type CarriedSections } from "./carriedSections.js";
+import { dropUntraceableSignals, prepareCarriedSections, type CarriedSections } from "./carriedSections.js";
 import { validateSectionContracts, type SectionContractsDebug } from "./editorialContracts.js";
 import {
   applyEditorialWritingLayer,
@@ -817,7 +817,8 @@ function applyRepresentativeRenderingAssembly(
   // On a live run the model decides what ships: an item it left out is not
   // rebuilt with stock text. Without a model answer, cards are built here.
   isLiveRun: boolean,
-  carried?: CarriedSections
+  carriedAsWritten?: CarriedSections,
+  learningRecommendation?: LearningRecommendationDebug
 ): { digest: Digest } & EditorialWritingLayerDebug {
   if (!plannedLeadEvidence) {
     // THESIS_ENGINE off: the pick was chosen from digest.resources and is still
@@ -907,6 +908,17 @@ function applyRepresentativeRenderingAssembly(
     }
     pushSupporting(resource);
   }
+
+  const recommendation =
+    learningRecommendation && dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, editorsPick).recommendedReading;
+  const displayed = [...(editorsPick ? [editorsPick] : []), ...supportingResources, ...(recommendation ? [recommendation] : [])];
+  const carried =
+    carriedAsWritten &&
+    dropUntraceableSignals(
+      carriedAsWritten,
+      displayed,
+      selectionResult.selectedCandidates.filter(({ url }) => !displayed.some((item) => normalizeUrl(item.url) === normalizeUrl(url)))
+    );
 
   const contexts = buildEditorialContexts({
     leadSignal,
@@ -1410,7 +1422,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         editorialBrief,
         editorialRoles,
         true,
-        ranked.provider === "gemini" ? prepareCarriedSections(ranked.digest) : undefined
+        ranked.provider === "gemini" ? prepareCarriedSections(ranked.digest) : undefined,
+        learningRecommendation
       );
       learningRecommendation = dedupeLearningRecommendationAgainstEditorsPick(learningRecommendation, editorialAssembly.digest.editorsPick);
       const editorialDigest = applyLearningRecommendation(applyLeadSignal(editorialAssembly.digest, leadSignal), learningRecommendation);
@@ -1484,18 +1497,18 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       // A model-written section with nothing publishable left is missing from
       // the issue (PR-41). That is not a clean run either.
       const carriedDebug = Object.entries(editorialAssembly.editorialWritingLayer.carriedSections ?? {});
-      for (const [section, { status, originalCheck, removed }] of carriedDebug) {
+      for (const [section, { status, originalCheck, removed, untraceable = [] }] of carriedDebug) {
         if (status === "carried") continue;
         const failedChecks = originalCheck.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
         console.warn(
-          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...failedChecks].join("; ")}. ` +
+          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`)].join("; ")}. ` +
             `Removed: ${JSON.stringify(removed)}`
         );
       }
       const omittedSections = carriedDebug.filter(([, { status }]) => status === "omitted").map(([section]) => section);
       const omittedReason =
         omittedSections.length > 0
-          ? `Section(s) omitted because the model's text failed the section contracts: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections.`
+          ? `Section(s) omitted because the model's text failed the section contracts or cited articles the issue does not show: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections.`
           : "";
       // Sections the writing layer replaced with a template on this live run.
       // supportingResources is left out: its "repair" is the same clean-up

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { prepareCarriedSections } from "./carriedSections.js";
+import { dropUntraceableSignals, prepareCarriedSections } from "./carriedSections.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import { splitSentences } from "./editorialContracts.js";
 import { applyEditorialWritingLayer } from "./editorialWritingLayer.js";
@@ -81,5 +81,53 @@ const uncarried = applyEditorialWritingLayer(assembled, contexts, null);
 assert.ok(uncarried.editorialWritingLayer.templatedSections.includes("theSignal"));
 assert.ok(uncarried.digest.nextWeekWatchlist.length >= 2);
 assert.equal(uncarried.editorialWritingLayer.carriedSections, undefined);
+
+// PR-111: a supporting signal that cites an article the issue does not show is
+// removed. First case: the 2026-12-28 run.
+const shownItems = [{ title: "Figma MCP server can now generate design layers from VS Code", source: "GitHub Blog" }];
+const hiddenItems = [
+  { title: "How to prevent drift in your Design System", source: "Sidebar" },
+  { title: "Tokens", source: "Cursor" }
+];
+const trace = (supportingSignals: string[], shown = shownItems) =>
+  dropUntraceableSignals(prepareCarriedSections({ ...digest, supportingSignals }), shown, hiddenItems);
+const fromGitHub = "The GitHub Blog post titled Figma MCP server can now generate design layers from VS Code moves layers out of code.";
+const fromSidebar = "The Sidebar article warns that generated code frequently severs the link to tokens.";
+const live = trace([fromGitHub, fromSidebar, "Token names carry intent."]);
+assert.deepEqual(live.supportingSignals, [fromGitHub, "Token names carry intent."]);
+assert.equal(live.debug.supportingSignals.status, "repaired");
+assert.deepEqual(live.debug.supportingSignals.removed, [fromSidebar]);
+assert.deepEqual(live.debug.supportingSignals.untraceable, [{ text: fromSidebar, cites: "Sidebar" }]);
+
+for (const [text, cites] of [
+  ["Teams that read How to Prevent Drift in Your Design System review less.", hiddenItems[0].title],
+  ["According to Brad Frost, agents need contracts.", "Brad Frost"],
+  ["Cursor's changelog adds token lookups.", "Cursor"],
+  ["A post from Smashing Newsletter asks for contracts.", "Smashing Newsletter"],
+  ["The article “Drift is a people problem” blames handoff.", "Drift is a people problem"]
+]) {
+  assert.deepEqual(trace([text]).debug.supportingSignals.untraceable, [{ text, cites }], text);
+}
+for (const text of [
+  "Agents in Cursor read tokens before they write code.",
+  "The sidebar article layout reuses one component.",
+  "Tokens carry intent.",
+  "GitHub Blog reports layers generated from code.",
+  "The post “Figma MCP server can now generate design layers” moves layers out of code.",
+  "Variant rules moved into metadata."
+]) {
+  const result = trace([text]);
+  assert.deepEqual(result.supportingSignals, [text], text);
+  assert.equal(result.debug.supportingSignals.status, "carried");
+}
+// Shown as Recommended Reading or as a card: the same sentence stays.
+assert.deepEqual(trace([fromSidebar], [...shownItems, hiddenItems[0]]).supportingSignals, [fromSidebar]);
+// Nothing left: omitted, not templated.
+const nothing = trace([fromSidebar]);
+assert.deepEqual(nothing.supportingSignals, []);
+assert.equal(nothing.debug.supportingSignals.status, "omitted");
+const withoutSignals = applyEditorialWritingLayer({ ...digest, supportingSignals: [] }, contexts, null, nothing);
+assert.deepEqual(withoutSignals.digest.supportingSignals, []);
+assert.ok(!withoutSignals.editorialWritingLayer.templatedSections.includes("supportingSignals"));
 
 console.log("Carried sections test passed.");

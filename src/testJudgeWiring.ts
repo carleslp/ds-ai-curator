@@ -45,13 +45,14 @@ let pageResponse: (index: number) => Response | Promise<Response> = () => new Re
 const rankCandidates = (prompt: string): RankCandidate[] =>
   JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + "Candidates:\n".length));
 
+let supportingSignals = ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."];
 function rankReply(prompt: string): string {
   const candidates = rankCandidates(prompt);
   return JSON.stringify({
     date: "2026-12-28",
     trend_summary: "Contracts replace prose.",
     theSignal: "Component contracts now decide whether agents reuse a system. Teams that write them down review less.",
-    supportingSignals: ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."],
+    supportingSignals,
     nextWeekWatchlist: ["Watch whether tools expose deprecation notes.", "Track if token linting spreads."],
     needsMoreSources: false,
     resources: candidates.filter(({ title }) => !omittedTitles.includes(title)).map(({ title, source, url }, index) => ({
@@ -351,6 +352,21 @@ for (const [engine, ranked] of [["true", 2], ["false", 1]] as const) {
     assert.equal(shown(omitted).length, ranked - 1, "the other items still ship");
   }
 }
+
+// PR-111: the model leaves out an article and still cites it. That signal goes
+// too; with the article shown, the same signal stays.
+const ownSignals = supportingSignals;
+const citing = "The UX Collective article warns that generated screens fail checks.";
+supportingSignals = [ownSignals[0], ownSignals[1], citing];
+const cited = await run();
+assert.ok(cited.html.includes(citing));
+omittedTitles = [accessibility.title];
+const uncited = await run();
+assert.ok(!uncited.html.includes(citing) && uncited.html.includes(ownSignals[0]));
+assert.deepEqual(uncited.result.editorialWritingLayer.carriedSections?.supportingSignals.untraceable, [{ text: citing, cites: "UX Collective" }]);
+assert.equal(uncited.result.degraded, false, "a trimmed section is recorded, as before, without degrading the run");
+supportingSignals = ownSignals;
+omittedTitles = [];
 
 // The model leaves out everything: no cards at all, and no crash.
 omittedTitles = everything;
