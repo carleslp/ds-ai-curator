@@ -165,4 +165,23 @@ assert.equal(
   "Recency alone does not lift an off-topic item over an on-topic one."
 );
 
+// PR-94G: AI vocabulary or one off-domain word must not reject an item that is
+// explicitly about Design Systems.
+for (const title of [
+  "Rebuilding our design system",
+  "Rebuilding our design system with an agent",
+  "Rebuilding our design systems with agents",
+  "Rebuilding our design system for education and finance products"
+]) {
+  assert.equal(evaluateEditorialQualification(collected({ title })).qualificationDecision, "qualified", title);
+}
+for (const title of [
+  "An agent benchmark for finance",
+  "Figma: Towards fine-grained music retrieval",
+  "Figma reports quarterly finance results",
+  "Prompt engineering for an LLM agent"
+]) {
+  assert.equal(evaluateEditorialQualification(collected({ title })).qualificationDecision, "rejected", title);
+}
+
 console.log("Relevance gates test passed.");

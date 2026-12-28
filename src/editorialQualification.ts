@@ -1,6 +1,6 @@
 import type { CandidateResource } from "./collectCandidates.js";
 import { cleanText } from "./textUtils.js";
-import { hasDesignSystemAnchor, withoutNonDesignTokens } from "./designSystemAnchors.js";
+import { hasDesignSystemAnchor, hasExplicitDesignSystemAnchor, withoutNonDesignTokens } from "./designSystemAnchors.js";
 import { countMatchingTerms, hasAnyTerm } from "./termMatch.js";
 
 export type EditorialQualificationDecision = "qualified" | "rejected";
@@ -184,6 +184,12 @@ function candidateText(candidate: CandidateResource): string {
   ).toLowerCase();
 }
 
+// One word such as "education" or "finance" vetoes an item only when nothing in
+// it is explicitly about Design Systems.
+function isUnrelatedDomain(text: string): boolean {
+  return hasAnyTerm(text, unrelatedDomains) && !hasExplicitDesignSystemAnchor(text);
+}
+
 function isPreferredSource(text: string): boolean {
   return hasAnyTerm(text, preferredSources);
 }
@@ -199,7 +205,7 @@ function isDocumentationIndex(candidate: CandidateResource, text: string): boole
 }
 
 function domainAffinityFor(candidate: CandidateResource, text: string): number {
-  if (hasAnyTerm(text, unrelatedDomains)) return 0;
+  if (isUnrelatedDomain(text)) return 0;
 
   // Weak terms (tokens, react, accessibility, dx...) count only next to a term
   // that proves Design System relevance by itself.
@@ -208,6 +214,9 @@ function domainAffinityFor(candidate: CandidateResource, text: string): number {
     if (dsMatches >= 4) return 10;
     if (dsMatches >= 2) return 9;
     if (hasAnyTerm(text, ["frontend architecture", "developer experience", "ai tooling for ui", "ui engineering"])) return 8;
+    // Checked before genericAiTerms: adding "with an agent" to a Design System
+    // article must not turn it into generic AI.
+    if (hasExplicitDesignSystemAnchor(text)) return 8;
   }
   if (hasAnyTerm(text, ["software engineering", "developer tools", "code generation"])) return 5;
   if (hasAnyTerm(text, genericAiTerms)) return 2;
@@ -220,7 +229,7 @@ function audienceFitFor(candidate: CandidateResource, text: string, domainAffini
   if (isPreferredSource(text)) score += 1;
   if (candidate.readerValue >= 80) score += 1;
   if (hasAnyTerm(text, teachingTerms)) score += 1;
-  if (hasAnyTerm(text, unrelatedDomains)) score = 0;
+  if (isUnrelatedDomain(text)) score = 0;
   if (isDocumentationIndex(candidate, text)) score -= 5;
   if (hasAnyTerm(text, ["/topics/", "github.com/topics", "/issues/", "pricing", "book a demo", "contact sales"])) score -= 4;
   if (hasAnyTerm(text, ["release notes", "changelog", "/releases"])) score -= 2;
@@ -235,7 +244,7 @@ function teachingValueFor(candidate: CandidateResource, text: string): number {
   if (isPreferredSource(text)) score += 1;
   if (isDocumentationIndex(candidate, text)) score -= 5;
   if (hasAnyTerm(text, ["release notes", "changelog", "/releases", "api reference", "reference documentation"])) score -= 3;
-  if (hasAnyTerm(text, unrelatedDomains)) score = 0;
+  if (isUnrelatedDomain(text)) score = 0;
   return clampScore(score);
 }
 
@@ -244,7 +253,7 @@ function practicalRelevanceFor(candidate: CandidateResource, text: string, domai
   score += Math.min(3, countMatchingTerms(text, practicalTerms));
   if (candidate.practicalityScore >= 4) score += 1;
   if (hasAnyTerm(text, ["within design system", "mature design system", "component workflow", "design qa"])) score += 1;
-  if (hasAnyTerm(text, unrelatedDomains)) score = 0;
+  if (isUnrelatedDomain(text)) score = 0;
   if (isDocumentationIndex(candidate, text)) score -= 3;
   return clampScore(score);
 }
@@ -265,7 +274,7 @@ function qualificationReasonFor(
   decision: EditorialQualificationDecision
 ): string {
   if (decision === "rejected") {
-    if (hasAnyTerm(text, unrelatedDomains)) {
+    if (isUnrelatedDomain(text)) {
       return "Rejected by EQE because the resource belongs to an unrelated domain, not the Design Systems editorial universe.";
     }
     if (isDocumentationIndex(candidate, text)) {
@@ -302,7 +311,7 @@ export function evaluateEditorialQualification(candidate: CandidateResource): Ed
     practicalRelevance
   });
   const hardRejected =
-    hasAnyTerm(text, unrelatedDomains) ||
+    isUnrelatedDomain(text) ||
     isDocumentationIndex(candidate, text) ||
     hasAnyTerm(text, ["github.com/topics", "/topics/"]);
   const thresholdRejected = (domainAffinity < 7 || audienceFit < 6) && editorialConfidence < 9;

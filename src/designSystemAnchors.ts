@@ -62,3 +62,9 @@ export function designSystemAnchorIn(text: string): string {
 export function hasDesignSystemAnchor(text: string): boolean {
   return designSystemAnchorIn(text) !== "";
 }
+
+// Stricter: "Figma" alone also appears in company news and in an unrelated
+// music-retrieval paper, so it cannot overrule a veto.
+export function hasExplicitDesignSystemAnchor(text: string): boolean {
+  return hasDesignSystemAnchor(text.replace(/\bfigma\b/gi, " "));
+}
