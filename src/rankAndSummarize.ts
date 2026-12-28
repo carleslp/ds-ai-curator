@@ -238,6 +238,7 @@ Editorial voice:
 - Do not use bullets as a substitute for synthesis inside prose fields. Each field should read like edited newsletter copy.
 - Vary sentence openings and verbs. Do not repeat "shows", "highlights", "underscores", or "matters" across cards.
 - Preserve executive tone: sharp, practical, plain-spoken, and easy to skim.
+- Write every reader-facing field in English, whatever language a source uses. Never change language inside a sentence. Write numbers as English words or digits ("twenty" or "20"). Only exact titles and names keep their own language.
 - Never end a field with an ellipsis ("…" or "...") or trail off as if there were more to say. Every field is a complete, self-contained thought that ends with terminal punctuation (. ! or ?). If a sentence is running long, end it earlier — do not let it hang unfinished.
 
 Field writing rubric:

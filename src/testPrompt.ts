@@ -134,6 +134,9 @@ for (const phrase of singleArticleTrendPhrases) assert.ok(rules.includes(`"${phr
 assert.ok(rules.includes("One article is not a trend. When you return fewer than 3 distinct articles"), "Prompt should state the one-article rule.");
 assert.ok(rules.includes("Brad Frost describes"), "Prompt should show what to write instead.");
 
+// PR-156: one live Signal said "veinte websites".
+assert.match(sentPrompt, /Write every reader-facing field in English, .*Never change language inside a sentence\. Write numbers as English words or digits/);
+
 for (const instruction of [
   "theSignal: anchor the claim in at least one specific, named thing from the resources you return",
   "a named tool, release, paper or practice",
