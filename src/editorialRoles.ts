@@ -84,7 +84,7 @@ function normalizeUrl(url: string): string {
 
 function textForCandidate(candidate: CandidateResource): string {
   return cleanText(
-    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)} ${candidate.directDesignSystemEvidence}`
+    `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)}`
   ).toLowerCase();
 }
 

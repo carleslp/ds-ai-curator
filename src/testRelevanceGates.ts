@@ -204,4 +204,12 @@ assert.notEqual(categoryOf({ title: "Managing worker threads and configuration" 
 assert.notEqual(categoryOf({ title: "Configuring design tokens for React" }), "Talk");
 assert.equal(categoryOf({ title: "Design tokens at Config", source: "Config 2026" }), "Talk");
 
+// PR-97G: our own evidence label ("Storybook workflow anchor") is not article text.
+const wallpaper = collected({ title: "Storybook wallpaper pack", snippet: "Ten free backgrounds with the Storybook logo." });
+assert.match(wallpaper.directDesignSystemEvidence, /workflow/, "The generated label contains the word workflow.");
+const wallpaperDecision = selectEditorialCandidates([wallpaper]).decisions[0];
+assert.equal(wallpaperDecision.actionabilityScore, 2, "Only \"Storybook\" itself counts, not the label.");
+assert.equal(wallpaperDecision.mondayMorningChange, "nothing");
+assert.equal(wallpaperDecision.editorialValueMatch, false);
+
 console.log("Relevance gates test passed.");

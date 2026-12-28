@@ -70,7 +70,7 @@ const aiResearchDesignSystemTopics: DesignSystemTopic[] = [
 ];
 
 function textForCandidate(candidate: CandidateResource): string {
-  return `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)} ${candidate.directDesignSystemEvidence}`.toLowerCase();
+  return `${candidate.title} ${candidate.source} ${candidate.url} ${candidate.snippet} ${candidate.cleanSummary} ${scoredRawText(candidate.rawText)}`.toLowerCase();
 }
 
 function hasAnyTopic<T extends string>(topics: T[], expected: T[]): boolean {
