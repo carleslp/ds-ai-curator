@@ -66,6 +66,9 @@ Groq is a failover, never the primary. It is inert unless `GROQ_API_KEY` is set,
 |---|---|---|
 | `GROQ_API_KEY` | Enables the failover. Sent only in the `Authorization` header. | unset (no Groq calls) |
 | `GROQ_MODEL` | Groq model id. Overrides the default | `openai/gpt-oss-120b` |
+| `GROQ_TPM` | Tokens per rolling 60 s the process may put into Groq requests (prompt estimate plus a reserve for the answer). Set under the real cap. | `6500` |
+| `GROQ_MAX_WAIT_MS` | Longest a request waits, for room in that window or for a 429's Retry-After. Past it the request fails and is not sent or retried. | `30000` |
+| `GROQ_COMPLETION_RESERVE` | Tokens counted for each answer when pacing. Estimation only; not sent as `max_tokens`. | `1000` |
 | `FORCE_GEMINI_FAIL` | `1` makes every Gemini call fail before a request is sent. Ignored when `NODE_ENV=production`. | unset |
 | `ALLOW_FORCE_GEMINI_FAIL` | `1` lets `FORCE_GEMINI_FAIL` work under `NODE_ENV=production`. Do not set it on a deployment. | unset |
 
@@ -87,7 +90,9 @@ The same effect on a normal run: `FORCE_GEMINI_FAIL=1 node ...` outside producti
 
 ### Free-tier caveats
 
-Groq's free tier was about 30 requests per minute and about 1,000 requests per day when this was written. These numbers change; check console.groq.com for your model. One run uses one ranking call plus one judge call per chunk of up to 6 items, each with a possible single retry. A 429 is retried once, then counts as a failure.
+Verified live on 2026-12-28 (model `openai/gpt-oss-120b`, `on_demand` tier): the cap is **8000 tokens per minute**. A ranking request answered `HTTP 413 ... Request too large ... on tokens per minute (TPM): Limit 8000, Requested 8179`, and the same request went through on another run, so it sits right at the limit. Judge chunks sent in quick succession got `HTTP 429` after the one retry on 2-3 of 4 chunks. The request-per-minute and per-day figures older notes gave (about 30 and 1,000) were not re-checked and are not what limits a run; check console.groq.com for your model.
+
+Pacing (PR-143, `src/groqLimiter.ts`): every Groq request estimates its tokens (characters / 3.5, plus `GROQ_COMPLETION_RESERVE`), goes through a queue one at a time, and waits until the last 60 s hold less than `GROQ_TPM` including it. So the judge's parallel chunks go out one after another. A wait that would pass `GROQ_MAX_WAIT_MS` fails that request with a message naming both numbers; it is not sent. A request whose estimate alone is over `GROQ_TPM` is sent by itself once the window is empty (the estimate is conservative; Groq decides). On a 429 the retry waits for `Retry-After` (seconds) or, without it, `x-ratelimit-reset-tokens` (`1.2s`, `430ms`), up to the same maximum, and is still one retry. The wait is on record: in `providerAttempts[].note` for ranking (additive field, only present when something was waited), and in the error text of a failed ranking or judge chunk. State is per process, so on serverless two instances do not see each other's use.
 
 ### Quality is UNPROVEN
 

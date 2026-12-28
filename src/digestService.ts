@@ -120,6 +120,8 @@ type ProviderAttempt = {
   provider: ProviderName;
   status: "success" | "failed";
   error?: string;
+  // Additive (PR-143): what the attempt waited for or had trimmed, when anything.
+  note?: string;
 };
 
 type ProviderFailure = {
@@ -1104,10 +1106,18 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   if (groqApiKey()) {
     try {
       console.log("Falling back to failover provider: Groq.");
-      const result = await rankAndSummarizeWithGroq(filteredCandidates, articleRead, (error) =>
-        providerAttempts.push({ provider: "groq", status: "failed", error })
+      const groqNotes: string[] = [];
+      const result = await rankAndSummarizeWithGroq(
+        filteredCandidates,
+        articleRead,
+        (error) => providerAttempts.push({ provider: "groq", status: "failed", error }),
+        (note) => groqNotes.push(note)
       );
-      providerAttempts.push({ provider: "groq", status: "success" });
+      providerAttempts.push({
+        provider: "groq",
+        status: "success",
+        ...(groqNotes.length > 0 ? { note: groqNotes.join("; ") } : {})
+      });
       return {
         digest: result.digest,
         provider: "groq",
