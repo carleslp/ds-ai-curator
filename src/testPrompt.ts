@@ -146,6 +146,24 @@ for (const word of unsupportedIntensifiers) {
   assert.ok(rules.includes(`"${word}"`), `Prompt should rule out "${word}".`);
 }
 
+// PR-110: teaser scores are not sent for an article the judge read and kept,
+// because the prompt also says to reject low ones. Everything else is.
+const sentCandidates = (text: string) => JSON.parse(text.slice(text.lastIndexOf("Candidates:\n") + "Candidates:\n".length));
+const lowScored = { ...fixtures[0], relevanceScore: 3, worthYourTimeScore: 3 };
+const readPrompt = buildPrompt([lowScored, fixtures[1]], new Set([lowScored.url]));
+const [readItem, scoredItem] = sentCandidates(readPrompt);
+for (const key of ["relevanceScore", "worthYourTimeScore", "practicalityScore", "readerValue", "rankingExplanation"]) {
+  assert.ok(!(key in readItem), `${key} must not be sent for an article that was read`);
+}
+for (const key of ["title", "url", "source", "snippet", "sourceScore", "published_date"] as const) assert.equal(readItem[key], lowScored[key]);
+assert.deepEqual(scoredItem, fixtures[1]);
+assert.ok(readPrompt.includes("Do not reject it because those scores are missing"));
+for (const kept of ["relevance_score < 4", "must include at least one AI anchor", "must include at least one Design System workflow anchor"]) {
+  assert.ok(readPrompt.includes(kept), `Prompt should still say: ${kept}`);
+}
+assert.equal(buildPrompt(fixtures, new Set()), buildPrompt(fixtures));
+assert.ok(!sentPrompt.includes("checked against its full article"));
+
 // The names the model may cite are the ones in this input, next to the rule
 // rather than only inside the Candidates JSON further down.
 const names = rules.slice(rules.indexOf("Titles and sources in the input."));

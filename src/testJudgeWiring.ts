@@ -394,6 +394,7 @@ for (const engine of ["true", "false"]) {
   assert.ok(thinUrls.some((url) => read.html.includes(url)));
   assert.ok(read.result.editorialSelection.every(({ articleEvidence }) => articleEvidence));
   assert.ok(!rankPrompts[0].includes(BODY_MARK), "bodies still stay out of the ranking prompt");
+  assert.ok(rankCandidates(rankPrompts[0]).every((item) => !("worthYourTimeScore" in item)), "teaser scores are not sent for an article that was read");
   for (const internal of ["JUDGE-REASON", "article text, not in the teaser", "lead evidence", "evidence in title/snippet"]) {
     assert.ok(!read.html.toLowerCase().includes(internal.toLowerCase()), `reader copy must not contain "${internal}"`);
   }

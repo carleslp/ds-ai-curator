@@ -238,8 +238,32 @@ function todayIsoDate(): string {
   }).format(new Date());
 }
 
-// Exported for testPrompt.ts.
-export function buildPrompt(candidates: CandidateResource[]): string {
+// Counted from keywords in the title and teaser (scoreCandidate).
+const teaserScores: ReadonlySet<string> = new Set([
+  "relevanceScore",
+  "technicalDepthScore",
+  "practicalityScore",
+  "noveltyScore",
+  "worthYourTimeScore",
+  "readerValue",
+  "learningValue",
+  "rankingExplanation"
+]);
+
+// Exported for testPrompt.ts. `articleRead` holds the URLs the relevance judge
+// kept after reading the article. Selection already ignores teaser keywords for
+// them; sending their teaser scores next to "do not select below 4" would tell
+// the model to reject them for the same keywords.
+export function buildPrompt(candidates: CandidateResource[], articleRead: ReadonlySet<string> = new Set()): string {
+  const promptCandidates = candidates.map((candidate) =>
+    articleRead.has(candidate.url)
+      ? Object.fromEntries(Object.entries(candidate).filter(([key]) => !teaserScores.has(key)))
+      : candidate
+  );
+  const unscoredRule = candidates.some(({ url }) => articleRead.has(url))
+    ? `
+- A candidate listed without relevanceScore and worthYourTimeScore was checked against its full article. Do not reject it because those scores are missing or its snippet is short. Every other rule still applies, and you may only claim what its title and snippet state.`
+    : "";
   return `
 You are DS × AI Curator, an expert analyst focused exclusively on the intersection where Artificial Intelligence changes mature Design System work.
 
@@ -402,7 +426,7 @@ Rules:
 - Figma2Code-style resources should pass when they connect Figma, design-to-code, LLM/automation, and UI implementation workflow.
 - Reject resources with maturityLevel "basic"; prefer advanced signals about improving, automating, validating, governing, or integrating mature Design System workflows.
 - If fewer than 5 candidates are worth reading, return fewer than 5 and set needsMoreSources: true.
-- Never fabricate resources.
+- Never fabricate resources.${unscoredRule}
 - Trend summary must be max 120 words and focus only on AI impact on Design Systems, Figma, Storybook, tokens, documentation, governance, QA, or agents.
 - theSignal must be maximum 140 words. It must make one claim about the selected resources, anchored in at least one of them by name, instead of summarizing each article. It must never sound like ChatGPT.
 - supportingSignals must contain exactly 3 short editorial observations, each traceable to one named selected resource. State what that resource implies; do not summarize it.
@@ -425,7 +449,7 @@ Return valid JSON only with:
 }
 
 Candidates:
-${JSON.stringify(candidates, null, 2)}
+${JSON.stringify(promptCandidates, null, 2)}
 `;
 }
 
@@ -884,7 +908,10 @@ export type RankAndSummarizeResult = {
   resourceDrops: ResourceDrop[];
 };
 
-export async function rankAndSummarizeWithOpenAI(candidates: CandidateResource[]): Promise<RankAndSummarizeResult> {
+export async function rankAndSummarizeWithOpenAI(
+  candidates: CandidateResource[],
+  articleRead?: ReadonlySet<string>
+): Promise<RankAndSummarizeResult> {
   const apiKey = process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
@@ -896,7 +923,7 @@ export async function rankAndSummarizeWithOpenAI(candidates: CandidateResource[]
   const client = new OpenAI({ apiKey, timeout: llmTimeoutMs(), maxRetries: 1 });
   const response = await client.responses.create({
     model: openAIModel,
-    input: buildPrompt(candidates),
+    input: buildPrompt(candidates, articleRead),
     text: {
       format: {
         type: "json_schema",
@@ -966,7 +993,10 @@ export async function fetchWithSingleRetry(
   return { response: first, retried: false };
 }
 
-export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]): Promise<RankAndSummarizeResult> {
+export async function rankAndSummarizeWithGemini(
+  candidates: CandidateResource[],
+  articleRead?: ReadonlySet<string>
+): Promise<RankAndSummarizeResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
@@ -981,7 +1011,7 @@ export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: buildPrompt(candidates) }] }],
+        contents: [{ parts: [{ text: buildPrompt(candidates, articleRead) }] }],
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: toGeminiSchema(jsonSchema())

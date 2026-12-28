@@ -993,7 +993,7 @@ function classifyTopicsFromResource(resource: Resource): Pick<TopicClassificatio
   });
 }
 
-async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]): Promise<{
+async function rankWithAvailableProvider(filteredCandidates: CandidateResource[], articleRead: ReadonlySet<string>): Promise<{
   digest: Digest;
   provider: ProviderName;
   providerAttempts: ProviderAttempt[];
@@ -1026,7 +1026,7 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   if (hasOpenAI) {
     try {
       console.log("LLM ranking provider: OpenAI.");
-      const result = await rankAndSummarizeWithOpenAI(filteredCandidates);
+      const result = await rankAndSummarizeWithOpenAI(filteredCandidates, articleRead);
       providerAttempts.push({ provider: "openAI", status: "success" });
       return {
         digest: result.digest,
@@ -1052,7 +1052,7 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   if (hasGemini) {
     try {
       console.log("LLM ranking provider: Gemini.");
-      const result = await rankAndSummarizeWithGemini(filteredCandidates);
+      const result = await rankAndSummarizeWithGemini(filteredCandidates, articleRead);
       providerAttempts.push({ provider: "gemini", status: "success" });
       return {
         digest: result.digest,
@@ -1379,7 +1379,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
 
     try {
       console.log("Step 6: LLM ranking/summarization started.");
-      const ranked = await rankWithAvailableProvider(selectionResult.selectedCandidates);
+      const ranked = await rankWithAvailableProvider(selectionResult.selectedCandidates, articleEvidence);
       providerAttempts = ranked.providerAttempts;
       providerFailures = ranked.providerFailures;
       providerUsed = ranked.provider;
