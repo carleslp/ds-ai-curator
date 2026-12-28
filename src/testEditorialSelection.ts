@@ -670,19 +670,19 @@ const evidenceReasoningResult = selectEditorialThesis([
 assert.ok(evidenceReasoningResult.leadSignal, "Evidence Reasoning fixture should still produce a Lead Signal.");
 assert.ok(
   evidenceReasoningResult.evidenceReasoning.entries.some(
-    (entry) => entry.status === "kept" && /component metadata becoming executable knowledge/i.test(entry.uniqueContribution)
+    (entry) => entry.status === "kept" && /component metadata is becoming executable knowledge/i.test(entry.uniqueContribution)
   ),
   "Evidence Reasoning should keep one metadata contribution."
 );
 assert.ok(
   evidenceReasoningResult.evidenceReasoning.entries.some(
-    (entry) => entry.status === "kept" && /Figma metadata shaping/i.test(entry.uniqueContribution)
+    (entry) => entry.status === "kept" && /Figma metadata is shaping/i.test(entry.uniqueContribution)
   ),
   "Evidence Reasoning should keep distinct Figma/design-to-code contribution."
 );
 assert.ok(
   evidenceReasoningResult.evidenceReasoning.entries.some(
-    (entry) => entry.status === "discarded" && /component metadata becoming executable knowledge/i.test(entry.uniqueContribution)
+    (entry) => entry.status === "discarded" && /component metadata is becoming executable knowledge/i.test(entry.uniqueContribution)
   ),
   "Evidence Reasoning should discard repeated metadata contribution."
 );

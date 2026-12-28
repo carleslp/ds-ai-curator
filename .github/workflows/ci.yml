@@ -32,8 +32,8 @@ jobs:
       - run: npm run test:live
       - run: npm run test:depth
       - run: npm run test:gates
+      - run: npm run test:selection
       # Deliberately NOT run in CI:
       #   test:email    - needs network access
       #   test:sanitize - needs network access
-      #   test:selection - currently red (known failure), would block every PR
       # Re-add each once it is offline-safe / green.
