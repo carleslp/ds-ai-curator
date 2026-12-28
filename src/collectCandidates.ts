@@ -29,8 +29,17 @@ export type CandidateResource = {
 export type SourceResult = {
   source: string;
   success: boolean;
+  // Raw item count straight from the parser (unchanged meaning).
   candidatesFound: number;
   error: string | null;
+  // Per-source health. rawItems === candidatesFound; validItems are the items
+  // surviving the scraping-artifact filter (deduped by URL within the source);
+  // datedItems are the valid ones with a trustworthy, parseable date. `success`
+  // means validItems > 0, and for feeds datedItems > 0 as well.
+  rawItems: number;
+  validItems: number;
+  datedItems: number;
+  reason: string;
 };
 
 export type DroppedCandidate = {
@@ -883,6 +892,46 @@ export function finalizeCandidates(
   };
 }
 
+export function summarizeSourceResult(
+  source: Pick<CuratedSource, "name" | "kind">,
+  items: Array<Pick<CandidateResource, "title" | "url" | "published_date">>
+): SourceResult {
+  const rawItems = items.length;
+  const seen = new Set<string>();
+  const valid = items.filter((item) => {
+    const key = item.url.replace(/[#?].*$/, "").replace(/\/$/, "");
+    if (scrapingArtifactReason(item.title) || seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+  const validItems = valid.length;
+  const datedItems = valid.filter((item) => trustedPublishedTime(item.published_date) !== undefined).length;
+  const isFeed = source.kind === "rss" || source.kind === "arxiv";
+
+  let reason = "ok";
+  if (rawItems === 0) {
+    reason = "0 items extracted (page returned successfully but no parseable candidates were found)";
+  } else if (validItems === 0) {
+    reason = `${rawItems} raw item(s) extracted but none survived the scraping-artifact filter`;
+  } else if (isFeed && datedItems === 0) {
+    reason = `feed returned ${validItems} valid item(s) but none had a parseable date`;
+  }
+
+  const success = reason === "ok";
+  return {
+    source: source.name,
+    success,
+    candidatesFound: rawItems,
+    error: success ? null : reason,
+    rawItems,
+    validItems,
+    datedItems,
+    reason
+  };
+}
+
 export async function collectCandidatesWithDiagnostics(): Promise<CandidateCollectionResult> {
   const settled = await Promise.allSettled(
     curatedSources.map(async (source) => {
@@ -897,25 +946,17 @@ export async function collectCandidatesWithDiagnostics(): Promise<CandidateColle
     const source = curatedSources[index];
 
     if (result.status === "fulfilled") {
-      const candidatesFound = result.value.candidates.length;
-      // A successful HTTP fetch that extracts nothing is not a success — it's
-      // silent dead weight (e.g. a client-rendered SPA with no static <a>
-      // tags to scrape, or a page whose markup no longer matches the parser).
-      const success = candidatesFound > 0;
-      const zeroItemsReason = "0 items extracted (page returned successfully but no parseable candidates were found)";
+      const summary = summarizeSourceResult(source, result.value.candidates);
 
-      if (success) {
-        console.log(`Candidate source fetched: ${source.name} (${candidatesFound} candidates).`);
+      if (summary.success) {
+        console.log(
+          `Candidate source fetched: ${source.name} (${summary.rawItems} raw, ${summary.validItems} valid, ${summary.datedItems} dated).`
+        );
       } else {
-        console.warn(`Candidate source returned zero items: ${source.name} - ${zeroItemsReason}`);
+        console.warn(`Candidate source not healthy: ${source.name} - ${summary.reason}`);
       }
 
-      sourceResults.push({
-        source: source.name,
-        success,
-        candidatesFound,
-        error: success ? null : zeroItemsReason
-      });
+      sourceResults.push(summary);
       return result.value.candidates;
     }
 
@@ -925,7 +966,11 @@ export async function collectCandidatesWithDiagnostics(): Promise<CandidateColle
       source: source.name,
       success: false,
       candidatesFound: 0,
-      error
+      error,
+      rawItems: 0,
+      validItems: 0,
+      datedItems: 0,
+      reason: `fetch failed: ${error}`
     });
     return [];
   });

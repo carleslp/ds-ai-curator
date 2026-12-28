@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calculateRecencyScore, finalizeCandidates, isRecentEnough, parseFeedItems, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
+import { calculateRecencyScore, finalizeCandidates, isRecentEnough, parseFeedItems, summarizeSourceResult, parseHtmlItems, scrapingArtifactReason, titleFromCardHtml } from "./collectCandidates.js";
 
 const htmlSource = { name: "Example Blog", url: "https://blog.example.com/", kind: "html", tier: "tier1", sourceScore: 4 } as never;
 
@@ -193,5 +193,35 @@ const strict = finalizeCandidates(mixed, { allowDateless: false });
 assert.equal(strict.candidates.length, 1, "Only the genuinely dated item survives in strict mode.");
 assert.equal(strict.pipelineCounts.datelessDroppedCount, 3);
 assert.equal(finalizeCandidates(mixed).candidates.length, 4, "Default (no flag, no env) lets dateless items through.");
+
+// PR-48: per-source success counts VALID items, not raw links.
+const feedSrc = { name: "F", kind: "rss" } as never;
+const htmlSrc = { name: "H", kind: "html" } as never;
+const item = (title: string, url: string, published_date = "") => ({ title, url, published_date });
+
+const navOnly = summarizeSourceResult(htmlSrc, [item("Docs", "https://h.example.com/a"), item("Design systems", "https://h.example.com/b"), item("Visual Test. .", "https://h.example.com/c")]);
+assert.equal(navOnly.success, false, "A page whose only items are scraping artifacts is not a success.");
+assert.equal(navOnly.rawItems, 3);
+assert.equal(navOnly.candidatesFound, 3, "candidatesFound keeps its raw meaning.");
+assert.equal(navOnly.validItems, 0);
+assert.match(navOnly.reason, /none survived the scraping-artifact filter/);
+assert.equal(navOnly.error, navOnly.reason, "error is still populated on failure.");
+
+const htmlOk = summarizeSourceResult(htmlSrc, [item("A real article about tokens", "https://h.example.com/a"), item("A real article about tokens", "https://h.example.com/a/"), item("Docs", "https://h.example.com/d")]);
+assert.deepEqual([htmlOk.success, htmlOk.rawItems, htmlOk.validItems, htmlOk.datedItems, htmlOk.reason, htmlOk.error], [true, 3, 1, 0, "ok", null], "HTML success needs only valid items; duplicates and artifacts are not counted.");
+
+const undatedFeed = summarizeSourceResult(feedSrc, [item("A real article about tokens", "https://f.example.com/a", ""), item("Another real article here", "https://f.example.com/b", "not a date")]);
+assert.equal(undatedFeed.success, false, "A feed with no parseable dates is not healthy.");
+assert.equal(undatedFeed.validItems, 2);
+assert.equal(undatedFeed.datedItems, 0);
+assert.match(undatedFeed.reason, /none had a parseable date/);
+
+const datedFeed = summarizeSourceResult(feedSrc, [item("A real article about tokens", "https://f.example.com/a", "2026-12-01T00:00:00Z"), item("Another real article here", "https://f.example.com/b", "")]);
+assert.deepEqual([datedFeed.success, datedFeed.validItems, datedFeed.datedItems], [true, 2, 1]);
+
+const empty = summarizeSourceResult(feedSrc, []);
+assert.equal(empty.success, false);
+assert.equal(empty.rawItems, 0);
+assert.match(empty.reason, /0 items extracted/);
 
 console.log("Collect candidates test passed.");
