@@ -42,6 +42,9 @@ let supportingSignals = ownSignals;
 let rankDown = false;
 let theSignal = "Component contracts now decide whether agents reuse a system. Teams that write them down review less.";
 
+// Changes the mocked model makes to its card for one article, by title.
+let rewritten: Record<string, object> = {};
+
 type Ranked = { title: string; source: string; url: string; sourceExcerpts?: string[] };
 const sent = (): Ranked[] => rankPrompts.flatMap((prompt) => JSON.parse(prompt.slice(prompt.lastIndexOf("Candidates:\n") + 12)));
 
@@ -62,7 +65,7 @@ const issueFor = (candidates: Ranked[]) => ({
     why_selected: "Clear practice.", expected_impact_on_workflow: "Reviewers check contracts first.",
     who_should_read: "Designer", estimated_reading_time: "6 min", ignore_risk: `Agents keep guessing about ${source}.`,
     impact_score: 4, affected_workflow_areas: ["Figma"], directDesignSystemEvidence: "design system and AI agents",
-    relevance_score: 5, worth_your_time_score: 5
+    relevance_score: 5, worth_your_time_score: 5, ...rewritten[title]
   }))
 });
 
@@ -215,6 +218,21 @@ theSignal = ownSignal;
 // The model writes from the title, the teaser and the sentences the judge quoted.
 for (const { sourceExcerpts, title } of issue.ranked) assert.deepEqual(sourceExcerpts, [DS_QUOTE, AI_QUOTE], title);
 for (const internal of ["JUDGE-REASON", "dsQuote", "audienceFit"]) assert.ok(!issue.prompt.includes(internal), internal);
+
+// --- The check on the model's answer (PR-126) ---
+
+// The live failure: the model described an article the judge had read without an
+// AI keyword and scored it low, and its whole answer was thrown away.
+const drift = {
+  summary: "Where drift starts.", design_system_angle: "Design system maintenance.",
+  directDesignSystemEvidence: "The design system drifts from its code.", relevance_score: 1, worth_your_time_score: 1
+};
+rewritten = { [sidebar.title]: drift };
+const kept = await run();
+assert.equal(kept.result.mode, "liveGemini");
+assert.equal(kept.result.degraded, false);
+assert.deepEqual([kept.pick, ...kept.others].sort(), sources([bradFrost, sparkbox, sidebar]));
+rewritten = {};
 
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);

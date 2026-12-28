@@ -234,6 +234,31 @@ try {
     assert.ok(message.includes("Tokens 101 for a design system (no AI evidence; reads as beginner content)"), message);
     return true;
   });
+
+  // PR-126: for an article the judge read, its verdict stands in for the scores
+  // and the keyword searches.
+  const { relevance_score: _relevance, worth_your_time_score: _worth, ...unscored } = essay;
+  const read = new Set([essay.url]);
+  for (const scores of [{ relevance_score: 0, worth_your_time_score: 0 }, { relevance_score: 1, worth_your_time_score: 2 }, {}]) {
+    answerWith({ ...unscored, ...scores });
+    const { digest, resourceRepairs, resourceDrops } = await rankAndSummarizeWithGemini([essayInput], read);
+    assert.deepEqual(digest.resources.map(({ title }) => title), [essay.title], JSON.stringify(scores));
+    assert.deepEqual([resourceRepairs, resourceDrops], [[], []], "scores nobody uses cannot mark the run as repaired");
+    await assert.rejects(rankAndSummarizeWithGemini([essayInput]), "an article nobody read needs its scores");
+  }
+  // The other checks stay, as they do in selection.
+  const refused = async (resource: object, input: CandidateResource, reason: string) => {
+    answerWith(resource);
+    await assert.rejects(rankAndSummarizeWithGemini([input], read), ({ message }: Error) => message.includes(`(${reason})`), reason);
+  };
+  await refused({ ...unscored, title: "Tokens 101" }, essayInput, "reads as beginner content");
+  await refused(unscored, { ...essayInput, sourceCategory: "Research" }, "no AI evidence");
+  await refused({ ...unscored, title: "Release notes" }, essayInput, "release note without a relevant Storybook signal");
+  await refused({ ...unscored, directDesignSystemEvidence: " " }, essayInput, "empty directDesignSystemEvidence");
+  answerWith(unscored);
+  await assert.rejects(rankAndSummarizeWithGemini([fixtures[0]], read), /not present in candidates/);
+  answerWith(unscored, unscored);
+  await assert.rejects(rankAndSummarizeWithGemini([essayInput], read), /duplicate title/);
 } finally {
   globalThis.fetch = realFetch;
   if (realKey === undefined) delete process.env.GEMINI_API_KEY;

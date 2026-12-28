@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
 import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
+import { hasEvidenceFormat } from "./editorialSelection.js";
 import type { Digest } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
 import { forceGeminiFail, forcedGeminiFailureMessage, groqApiKey, groqEndpoint, groqModel } from "./groqConfig.js";
@@ -105,6 +106,43 @@ const RankedDigestSchema = z.object({
   resources: z.array(RankedResourceSchema).max(5)
 });
 
+// The prompt sends no scores for an article the judge read (PR-110), so the
+// model has nothing to base its own on and may leave them out (PR-126).
+const ReadResourceSchema = RankedResourceSchema.partial({ relevance_score: true, worth_your_time_score: true });
+
+const scoreFields = ["relevance_score", "worth_your_time_score"] as const;
+type ScoreField = (typeof scoreFields)[number];
+
+// `articleRead` holds the URLs the judge kept after reading the article.
+function resourceSchemaFor(rawResource: unknown, articleRead: ReadonlySet<string>) {
+  const url = (rawResource as { url?: unknown } | null)?.url;
+  return typeof url === "string" && articleRead.has(url) ? ReadResourceSchema : RankedResourceSchema;
+}
+
+function digestSchemaFor(articleRead: ReadonlySet<string>) {
+  const resource = z
+    .unknown()
+    .superRefine((raw, context) => {
+      const { error } = resourceSchemaFor(raw, articleRead).safeParse(raw);
+      error?.issues.forEach((issue) => context.addIssue(issue));
+    })
+    .transform((raw): RepairedRankedResource => resourceSchemaFor(raw, articleRead).parse(raw));
+  return RankedDigestSchema.extend({ resources: z.array(resource).max(5) });
+}
+
+// A score outside 1-5 on an article the judge read counts as left out. Without
+// this it would fail the schema and drop the resource.
+function withoutUnusableScores(rawParsed: unknown, articleRead: ReadonlySet<string>): unknown {
+  const raw = rawParsed as { resources?: unknown } | null;
+  if (!Array.isArray(raw?.resources)) return rawParsed;
+  const resources = raw.resources.map((resource) => {
+    if (resourceSchemaFor(resource, articleRead) !== ReadResourceSchema) return resource;
+    const unusable = scoreFields.filter((field) => !RankedResourceSchema.shape[field].safeParse(resource[field]).success);
+    return Object.fromEntries(Object.entries(resource).filter(([key]) => !(unusable as string[]).includes(key)));
+  });
+  return { ...raw, resources };
+}
+
 type RankedDigest = z.infer<typeof RankedDigestSchema>;
 type RankedResource = RankedDigest["resources"][number];
 
@@ -135,7 +173,9 @@ const safeOmitFieldSet: ReadonlySet<string> = new Set(safeOmitFields);
 // A resource that survived per-field repair: every field RankedResourceSchema
 // requires, except the safe-omit fields above may be missing (deleted, not
 // merely empty) when that specific field is what failed validation.
-type RepairedRankedResource = Omit<RankedResource, SafeOmitField> & Partial<Pick<RankedResource, SafeOmitField>>;
+// Scores may be missing only on an article the judge read.
+type RepairedRankedResource = Omit<RankedResource, SafeOmitField | ScoreField> &
+  Partial<Pick<RankedResource, SafeOmitField | ScoreField>>;
 type RepairedRankedDigest = Omit<RankedDigest, "resources"> & { resources: RepairedRankedResource[] };
 
 const TopLevelDigestSchema = RankedDigestSchema.omit({ resources: true });
@@ -626,9 +666,18 @@ function toPublicDigest(rankedDigest: RepairedRankedDigest, candidates: Candidat
   });
 }
 
-function assertSelectedFromCandidates(resources: RepairedRankedResource[], candidates: CandidateResource[]) {
-  const urls = new Set(candidates.map((candidate) => candidate.url));
-  const invalid = resources.filter((resource) => !urls.has(resource.url));
+// For an article the judge read and kept on a verified quote, that replaces the
+// scores and the keyword searches, as it does in selection (qualityRejection,
+// PR-103). What selection still requires of it is required here too: AI in an
+// evidence format such as a paper or a release, direct Design System evidence,
+// no beginner content. Release notes and repeated titles are refused either way.
+function assertSelectedFromCandidates(
+  resources: RepairedRankedResource[],
+  candidates: CandidateResource[],
+  articleRead: ReadonlySet<string> = new Set()
+) {
+  const candidateByUrl = new Map(candidates.map((candidate) => [candidate.url, candidate]));
+  const invalid = resources.filter((resource) => !candidateByUrl.has(resource.url));
   const normalizedTitles = resources.map((resource) => resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
   const storybookReleaseSignals = [
     "storybook ai",
@@ -658,12 +707,15 @@ function assertSelectedFromCandidates(resources: RepairedRankedResource[], candi
     const isDuplicate =
       normalizedTitles.filter((title) => title === resource.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()).length > 1;
 
+    const candidate = candidateByUrl.get(resource.url);
+    const wasRead = articleRead.has(resource.url);
+    const needsAi = !wasRead || !candidate || hasEvidenceFormat(candidate);
+
     const reasons = [
-      resource.relevance_score < 4 && `relevance_score=${resource.relevance_score}<4`,
-      resource.worth_your_time_score < 4 && `worth_your_time_score=${resource.worth_your_time_score}<4`,
+      ...scoreFields.map((field) => !wasRead && !(Number(resource[field]) >= 4) && `${field}=${resource[field]}<4`),
       resource.directDesignSystemEvidence.trim().length === 0 && "empty directDesignSystemEvidence",
-      !aiEvidenceForText(text) && "no AI evidence",
-      !designSystemEvidenceForText(text) && "no Design System evidence",
+      needsAi && !aiEvidenceForText(text) && "no AI evidence",
+      !wasRead && !designSystemEvidenceForText(text) && "no Design System evidence",
       maturityLevelForText(text) === "basic" && "reads as beginner content",
       isReleaseNote && !relevantStorybookRelease && "release note without a relevant Storybook signal",
       isDuplicate && "duplicate title"
@@ -754,7 +806,8 @@ function schemaValidationDetailFor(rawParsed: unknown, zodError: z.ZodError): Sc
 // fields can't be trusted, so there's nothing safe to keep).
 function repairResourcesIndividually(
   rawParsed: unknown,
-  zodError: z.ZodError
+  zodError: z.ZodError,
+  articleRead: ReadonlySet<string>
 ): { repairedResources: RepairedRankedResource[]; resourceRepairs: ResourceFieldRepair[]; resourceDrops: ResourceDrop[] } | null {
   const hasNonResourceIssue = zodError.issues.some((issue) => issue.path[0] !== "resources");
   if (hasNonResourceIssue) return null;
@@ -787,7 +840,7 @@ function repairResourcesIndividually(
       // Zod attributed no issue to this index, but confirm independently
       // rather than assume — cheap, and guards against a path-parsing edge
       // case silently smuggling a bad resource through.
-      const check = RankedResourceSchema.safeParse(rawResource);
+      const check = resourceSchemaFor(rawResource, articleRead).safeParse(rawResource);
       if (check.success) {
         repairedResources.push(check.data);
       } else {
@@ -861,13 +914,18 @@ export type ParsedRankedDigest = {
 // already uses for providerAttempts/providerFailures. digestService.ts's
 // catch block reads this off the error and threads it into providerFailures,
 // which /api/debug-digest already surfaces — the actually-retrievable route.
-function parseRankedDigest(rawParsed: unknown, provider: ProviderName): ParsedRankedDigest {
-  const result = RankedDigestSchema.safeParse(rawParsed);
+function parseRankedDigest(
+  modelAnswer: unknown,
+  provider: ProviderName,
+  articleRead: ReadonlySet<string> = new Set()
+): ParsedRankedDigest {
+  const rawParsed = withoutUnusableScores(modelAnswer, articleRead);
+  const result = digestSchemaFor(articleRead).safeParse(rawParsed);
   if (result.success) {
     return { rankedDigest: result.data, resourceRepairs: [], resourceDrops: [] };
   }
 
-  const repair = repairResourcesIndividually(rawParsed, result.error);
+  const repair = repairResourcesIndividually(rawParsed, result.error, articleRead);
   if (repair && repair.repairedResources.length > 0) {
     console.warn(
       `${provider} response had a field-level schema violation on ${repair.resourceRepairs.length + repair.resourceDrops.length} ` +
@@ -944,8 +1002,8 @@ export async function rankAndSummarizeWithOpenAI(
     }
   });
 
-  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(response.output_text), "openAI");
-  assertSelectedFromCandidates(rankedDigest.resources, candidates);
+  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(response.output_text), "openAI", articleRead);
+  assertSelectedFromCandidates(rankedDigest.resources, candidates, articleRead);
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }
 
@@ -1050,8 +1108,8 @@ export async function rankAndSummarizeWithGemini(
     throw new Error("Gemini response did not include text.");
   }
 
-  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(text), "gemini");
-  assertSelectedFromCandidates(rankedDigest.resources, candidates);
+  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(text), "gemini", articleRead);
+  assertSelectedFromCandidates(rankedDigest.resources, candidates, articleRead);
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }
 
@@ -1135,7 +1193,7 @@ export async function rankAndSummarizeWithGroq(
     // The parser's message can quote model text; keep it out of telemetry.
     throw new Error("Groq response was not valid JSON.");
   }
-  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(parsed, "groq");
-  assertSelectedFromCandidates(rankedDigest.resources, candidates);
+  const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(parsed, "groq", articleRead);
+  assertSelectedFromCandidates(rankedDigest.resources, candidates, articleRead);
   return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }

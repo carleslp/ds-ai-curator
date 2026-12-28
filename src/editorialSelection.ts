@@ -103,6 +103,12 @@ function isEvidenceFormatCandidate(candidate: CandidateResource, text: string): 
   );
 }
 
+// For the check on the ranking model's answer, which holds these formats to the
+// AI requirement even when the judge read the article.
+export function hasEvidenceFormat(candidate: CandidateResource): boolean {
+  return isEvidenceFormatCandidate(candidate, textForCandidate(candidate));
+}
+
 // Teaching artifacts (essays, explainers, deep dives, talks, governance/practice
 // guides) change how the reader thinks, not necessarily what they do Monday
 // morning. The actionability / Monday Morning Test standard is an
