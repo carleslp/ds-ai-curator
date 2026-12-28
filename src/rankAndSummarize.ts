@@ -30,7 +30,8 @@ const RankedResourceSchema = z.object({
   source: z.string().min(1),
   url: z.string().url(),
   type: z.enum(["Article", "Tool", "Research", "Video", "Docs"]),
-  published_date: z.string().min(1),
+  // Never read, like the issue date below: toPublicDigest() uses the source's.
+  published_date: z.unknown(),
   summary: z.string().min(1).max(600),
   design_system_angle: z.string().min(1).max(500),
   // Unlike the other fields above, this max IS the render budget, not a
@@ -125,8 +126,7 @@ const safeOmitFields = [
   "who_should_read",
   "estimated_reading_time",
   "ignore_risk",
-  "impact_score",
-  "published_date"
+  "impact_score"
 ] as const;
 type SafeOmitField = (typeof safeOmitFields)[number];
 const safeOmitFieldSet: ReadonlySet<string> = new Set(safeOmitFields);
@@ -556,7 +556,8 @@ function cleanOptionalText(value: string | undefined): string | undefined {
   return value !== undefined ? cleanText(value) : undefined;
 }
 
-function toPublicDigest(rankedDigest: RepairedRankedDigest): Digest {
+function toPublicDigest(rankedDigest: RepairedRankedDigest, candidates: CandidateResource[]): Digest {
+  const sourceDates = new Map(candidates.map(({ url, published_date }) => [url, published_date]));
   return withEditorialSections({
     // Not rankedDigest.date: a live run came back dated nine months ago.
     date: todayIsoDate(),
@@ -570,7 +571,8 @@ function toPublicDigest(rankedDigest: RepairedRankedDigest): Digest {
       source: resource.source,
       url: resource.url,
       type: resource.type,
-      published_date: resource.published_date,
+      // "" when the source gave no date: the card then shows none.
+      published_date: sourceDates.get(resource.url) ?? "",
       // RankedResourceSchema's max() is a generous backstop, not a render-time
       // cut (see the comment there), so this must not re-truncate — that was
       // the original bug (PR-19). Only normalize whitespace/entities.
@@ -907,7 +909,7 @@ export async function rankAndSummarizeWithOpenAI(candidates: CandidateResource[]
 
   const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(response.output_text), "openAI");
   assertSelectedFromCandidates(rankedDigest.resources, candidates);
-  return { digest: toPublicDigest(rankedDigest), resourceRepairs, resourceDrops };
+  return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }
 
 // PR-35: timeout + exactly one retry (300-800ms jitter) for the Gemini HTTP
@@ -1007,5 +1009,5 @@ export async function rankAndSummarizeWithGemini(candidates: CandidateResource[]
 
   const { rankedDigest, resourceRepairs, resourceDrops } = parseRankedDigest(JSON.parse(text), "gemini");
   assertSelectedFromCandidates(rankedDigest.resources, candidates);
-  return { digest: toPublicDigest(rankedDigest), resourceRepairs, resourceDrops };
+  return { digest: toPublicDigest(rankedDigest, candidates), resourceRepairs, resourceDrops };
 }

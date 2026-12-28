@@ -174,6 +174,15 @@ try {
       assert.ok(isToday(digest.date), `${rank.name}: a model date of ${date} gave ${digest.date}`);
     }
   }
+
+  // PR-108: a card shows the date its source gave, or none.
+  for (const [sourceDate, modelDate] of [["2026-12-01", "2026-03-06"], ["", "2026-03-06"], ["", ""]]) {
+    const text = JSON.stringify({ ...mockedDigest, resources: [{ ...mockedDigest.resources[0], published_date: modelDate }] });
+    globalThis.fetch = (async () => Response.json({ candidates: [{ content: { parts: [{ text }] } }] })) as typeof fetch;
+    const { digest, resourceRepairs } = await rankAndSummarizeWithGemini(fixtures.map((item) => ({ ...item, published_date: sourceDate })));
+    assert.equal(digest.resources[0].published_date, sourceDate);
+    assert.deepEqual(resourceRepairs, [], "an ignored field cannot mark the run as repaired");
+  }
 } finally {
   globalThis.fetch = realFetch;
   if (realKey === undefined) delete process.env.GEMINI_API_KEY;
