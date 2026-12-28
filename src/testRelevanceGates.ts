@@ -196,4 +196,12 @@ assert.deepEqual(classifyCandidateTopics(officeLong), classifyCandidateTopics(of
 assert.equal(scoreEditorialCandidate(officeLong).totalScore, scoreEditorialCandidate(officeShort).totalScore);
 assert.equal(officeLong.rawText, longBody, "The full text still reaches the writer.");
 
+// PR-96G: source category is not guessed from fragments of a host or a word.
+const categoryOf = (item: Raw) => collected(item).sourceCategory;
+assert.notEqual(categoryOf({ title: "Design system audits", source: "Sparkbox Foundry", url: "https://sparkbox.com/foundry/audits" }), "Social");
+assert.equal(categoryOf({ title: "Design system audits", source: "X", url: "https://x.com/someone/status/1" }), "Social");
+assert.notEqual(categoryOf({ title: "Managing worker threads and configuration" }), "Social");
+assert.notEqual(categoryOf({ title: "Configuring design tokens for React" }), "Talk");
+assert.equal(categoryOf({ title: "Design tokens at Config", source: "Config 2026" }), "Talk");
+
 console.log("Relevance gates test passed.");

@@ -2,7 +2,7 @@ import { curatedSources, type CuratedSource } from "./sources.js";
 import { cleanText, decodeHtmlEntities, stripHtmlTags, summarizeReleaseText, truncateText } from "./textUtils.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import { scoredRawText } from "./scoringText.js";
-import { countMatchingTerms, hasAllTerms } from "./termMatch.js";
+import { countMatchingTerms, hasAllTerms, hasAnyTerm } from "./termMatch.js";
 
 export type SourceCategory = "Official" | "Practical" | "Talk" | "Community" | "Research" | "Social";
 
@@ -173,7 +173,8 @@ function sourceCategoryFor(candidate: UnscoredCandidateResource): SourceCategory
   const title = candidate.title.toLowerCase();
   const combined = `${source} ${url} ${title}`;
 
-  if (/(instagram|threads|bsky|bluesky|twitter\.com|x\.com)/.test(combined)) {
+  // Host names must match whole: "x.com" is also the end of sparkbox.com.
+  if (/(?:^|[\s/.])(?:(?:instagram|twitter|x)\.com|threads\.(?:net|com)|bsky\.\w+)\b|\bbluesky\b/.test(`${source} ${url}`)) {
     return "Social";
   }
 
@@ -183,14 +184,10 @@ function sourceCategoryFor(candidate: UnscoredCandidateResource): SourceCategory
 
   if (
     combined.includes("youtube") ||
-    combined.includes("conference") ||
-    combined.includes("config") ||
-    combined.includes("session") ||
+    hasAnyTerm(combined, ["conference", "config", "react conf", "session", "syntax"]) ||
     combined.includes("podcast") ||
     combined.includes("frontend masters") ||
-    combined.includes("syntax") ||
     combined.includes("latent space") ||
-    combined.includes("react conf") ||
     combined.includes("google i/o") ||
     combined.includes("microsoft build") ||
     combined.includes("github universe") ||
