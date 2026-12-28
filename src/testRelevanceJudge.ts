@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyJudgeVerdicts, buildJudgePrompt, judgeCandidates, validateVerdict, verifiedExcerpts, type JudgeItem, type JudgeVerdict, type RawJudgeVerdict } from "./relevanceJudge.js";
+import { applyJudgeVerdicts, buildJudgePrompt, decideByVotes, judgeCandidates, resetJudgePacing, validateVerdict, verifiedExcerpts, type JudgeItem, type JudgeVerdict, type RawJudgeVerdict } from "./relevanceJudge.js";
 
 const DS_QUOTE = "Our token pipeline publishes component metadata to Storybook.";
 const AI_QUOTE = "An MCP agent reads that metadata before generating React code.";
@@ -222,6 +222,7 @@ let logged: string[] = [];
 function stub(handler: (call: Call, n: number) => Promise<Response> | Response) {
   calls = [];
   logged = [];
+  resetJudgePacing();
   globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
     const text: string = JSON.parse(String(init.body)).contents[0].parts[0].text;
     const ids = [...text.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>$/gm)].map((match) => Number(match[1]));
@@ -259,9 +260,13 @@ try {
     downgraded: 1,
     quotesVerified: 5,
     quotesFailed: 1,
-    chunkProviders: ["gemini"]
+    chunkProviders: ["gemini"],
+    passes: 2,
+    votes: { "https://example.com/0": "K,K", "https://example.com/1": "B,B", "https://example.com/2": "K,K" },
+    flippedItems: 0,
+    requests: 2
   });
-  assert.equal(calls.length, 1, "up to six items go in one call");
+  assert.equal(calls.length, 2, "up to six items go in one call, and one more for the votes");
   assert.equal(logged.length, 0);
   const config = JSON.parse(String(calls[0].init.body)).generationConfig;
   assert.equal(config.temperature, 0);
@@ -275,9 +280,12 @@ try {
   const bodies = () => calls.map(({ init }) => String(init.body));
   await judge(list(14));
   const firstRun = bodies();
-  await judge(list(14));
-  assert.deepEqual(bodies().slice(3), firstRun, "same input, same requests");
   calls = [];
+  resetJudgePacing();
+  await judge(list(14));
+  assert.deepEqual(bodies(), firstRun, "same input, same requests");
+  calls = [];
+  resetJudgePacing();
   const reordered = [...list(14)].reverse();
   result = await judge(reordered);
   assert.deepEqual(bodies(), firstRun, "shortlist order must not change the requests");
@@ -304,12 +312,12 @@ try {
     return reply(ids.map((id) => raw(id)).reverse());
   });
   result = await judge(list(14));
-  assert.deepEqual(calls.map(({ ids }) => ids.length), [6, 6, 2]);
+  assert.deepEqual(calls.map(({ ids }) => ids.length), [6, 6, 2, 5, 5, 4], "the second pass is regrouped");
   assert.equal(maxInFlight, 3, "chunks run in parallel");
   assert.deepEqual(urls(result.verdicts), urls(list(14)));
   stub(({ ids }) => reply(ids.map((id) => raw(id))));
   await judge(list(8), { chunkSize: 50 });
-  assert.deepEqual(calls.map(({ ids }) => ids.length), [6, 2], "chunk size cannot exceed six");
+  assert.deepEqual(calls.map(({ ids }) => ids.length), [6, 2, 4, 4], "chunk size cannot exceed six");
 
   // Failures: every one fails open, loudly, with candidates unchanged.
   const assertFailedOpen = async (items: JudgeItem[], reason: RegExp, opts = {}) => {
@@ -384,6 +392,135 @@ try {
   assert.equal(result.telemetry.status, "skipped");
   assert.equal(result.telemetry.failedOpen, false);
   assert.equal(calls.length, 0);
+
+  // --- PR-141: contested items are judged again ---
+  type Label = JudgeVerdict["verdict"];
+  const titleIds = (prompt: string) =>
+    [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>\nTitle: Article (\d+)$/gm)].map((m) => ({ id: Number(m[1]), n: Number(m[2]) }));
+  // Scripted verdicts per article, one per time it is asked; the last repeats.
+  const quoteFor = (n: number, turn: number) => `Vote ${turn} on ${n}: our design system publishes component metadata.`;
+  const votable = (n: number) => item(n, { body: `${[1, 2, 3, 4].map((turn) => quoteFor(n, turn)).join(" ")} ${AI_QUOTE}` });
+  const script = (plan: Record<number, Label[]>, fallback: Label[] = ["reject"]) => {
+    const asked = new Map<number, number>();
+    stub(({ prompt: text }) =>
+      reply(titleIds(text).map(({ id, n }) => {
+        const turn = (asked.get(n) ?? 0) + 1;
+        asked.set(n, turn);
+        const labels = plan[n] ?? fallback;
+        return raw(id, { verdict: labels[Math.min(turn, labels.length) - 1], dsQuote: quoteFor(n, turn) });
+      }))
+    );
+    return asked;
+  };
+  const judgeItems = (count: number, opts = {}) => judge(Array.from({ length: count }, (_, n) => votable(n)), opts);
+
+  // Borderline first, keep second: the third vote decides. Rejects are asked once.
+  let asked = script({ 0: ["borderline", "keep", "keep"], 1: ["keep", "borderline", "borderline"], 2: ["keep", "keep"], 4: ["borderline", "keep", "reject"] });
+  result = await judgeItems(6);
+  assert.deepEqual(result.verdicts.map(({ verdict }) => verdict), ["keep", "borderline", "keep", "reject", "reject", "reject"]);
+  assert.deepEqual([...asked.entries()].sort(([a], [b]) => a - b), [[0, 3], [1, 3], [2, 2], [3, 1], [4, 3], [5, 1]]);
+  assert.deepEqual(Object.values(result.telemetry.votes), ["B,K,K", "K,B,B", "K,K", "R", "B,K,R", "R"]);
+  assert.equal(result.telemetry.flippedItems, 3);
+  assert.equal(result.telemetry.passes, 3);
+  assert.equal(result.telemetry.requests, 3);
+  assert.equal(calls.length, 3);
+  assert.equal(result.telemetry.status, "ok");
+  assert.equal(result.verdicts[0].dsQuote, quoteFor(0, 2), "the quote comes from a pass that gave the final verdict");
+  assert.equal(result.verdicts[1].dsQuote, quoteFor(1, 2));
+  assert.equal(result.verdicts[4].dsQuote, quoteFor(4, 3), "all three differ: the lowest verdict, with its own quote");
+  assert.ok(result.verdicts.every(({ dsQuoteVerified }) => dsQuoteVerified));
+
+  // Two votes for keep do not carry an invented quote: each vote is checked.
+  stub(({ ids }, n) => reply(ids.map((id) => raw(id, n === 1 ? {} : { dsQuote: "Our design system wrote this nowhere at all." }))));
+  result = await judge([item(0)]);
+  assert.equal(result.telemetry.votes[item(0).url], "K,B,B");
+  assert.equal(result.verdicts[0].verdict, "borderline");
+
+  // Ties and quote preference.
+  const voteOf = (label: Label, verified = true) => ({ ...verdict(1, label), dsQuoteVerified: verified });
+  assert.equal(decideByVotes([voteOf("keep"), voteOf("borderline")]).verdict, "borderline", "a missing third vote is a tie");
+  assert.equal(decideByVotes([voteOf("borderline", false), voteOf("borderline")]).dsQuoteVerified, true);
+
+  // Other neighbours in the second pass, and never the same request twice.
+  script({}, ["keep"]);
+  result = await judgeItems(12);
+  const groups = calls.map(({ prompt: text }) => titleIds(text).map(({ n }) => n).sort((a, b) => a - b).join());
+  assert.equal(calls.length, 4);
+  assert.equal(new Set(groups).size, 4);
+  script({ 0: ["keep", "borderline", "keep"] });
+  await judgeItems(1);
+  assert.equal(new Set(calls.map(({ init }) => String(init.body))).size, 3, "a lone item gets three different requests");
+
+  // Budget: 23 items, 12 contested, 4 disputed: 4 + 2 + 1 requests.
+  script(Object.fromEntries(Array.from({ length: 12 }, (_, n) => [n, n < 4 ? ["borderline", "keep"] : ["keep"]])));
+  result = await judgeItems(23);
+  assert.equal(result.telemetry.requests, 7);
+  assert.equal(calls.length, 7);
+  assert.equal(result.telemetry.status, "ok");
+
+  // Worst case: everything contested and disputed. The pace stops it at 8, at
+  // once, not at the deadline.
+  script({}, ["borderline", "keep"]);
+  result = await judgeItems(23);
+  assert.equal(calls.length, 8);
+  assert.equal(result.telemetry.requests, 8);
+  assert.equal(result.telemetry.status, "partial");
+  assert.equal(result.telemetry.itemsUnjudged, 0);
+  assert.equal(result.telemetry.failedOpen, false);
+  assert.match(result.telemetry.failureReason ?? "", /pass 3: pace of 8 requests per minute reached/);
+  assert.equal(result.telemetry.borderline, 23, "an open tie stays at the lower verdict");
+  assert.ok(result.telemetry.durationMs < 2000);
+  assert.equal(logged.length, 1);
+
+  // The pace is shared by runs in one process, but never costs a first verdict.
+  script({}, ["keep"]);
+  await judgeItems(23);
+  calls = [];
+  result = await judgeItems(23);
+  assert.equal(calls.length, 4);
+  assert.equal(result.telemetry.itemsJudged, 23);
+  assert.equal(result.telemetry.status, "partial");
+
+  // A pace that clears within the time left is waited for.
+  const realNow = Date.now;
+  try {
+    script({}, ["keep"]);
+    Date.now = () => realNow() - 59_900;
+    await judgeItems(23);
+    Date.now = realNow;
+    calls = [];
+    result = await judgeItems(1);
+    assert.equal(calls.length, 2);
+    assert.equal(result.telemetry.status, "ok");
+  } finally {
+    Date.now = realNow;
+  }
+
+  // The hard cap, retries included.
+  process.env.CURATOR_JUDGE_MAX_REQUESTS = "5";
+  try {
+    script({}, ["keep"]);
+    result = await judgeItems(23);
+    assert.equal(calls.length, 5);
+    assert.equal(result.telemetry.status, "partial");
+    assert.equal(result.telemetry.itemsJudged, 23);
+    assert.match(result.telemetry.failureReason ?? "", /request cap of 5 reached/);
+    stub(() => new Response("busy", { status: 503 }));
+    result = await judgeItems(23);
+    assert.equal(calls.length, 5, "four requests and one retry");
+    assert.equal(result.telemetry.requests, 5);
+    assert.match(result.telemetry.failureReason ?? "", /HTTP 503/);
+  } finally {
+    delete process.env.CURATOR_JUDGE_MAX_REQUESTS;
+  }
+
+  // A failed vote keeps the verdict so far.
+  stub(({ ids }, n) => (n === 1 ? reply(ids.map((id) => raw(id))) : new Response("no", { status: 400 })));
+  result = await judge(list(2));
+  assert.deepEqual(result.verdicts.map(({ verdict }) => verdict), ["keep", "keep"]);
+  assert.equal(result.telemetry.status, "partial");
+  assert.equal(result.telemetry.chunksFailed, 0);
+  assert.match(result.telemetry.failureReason ?? "", /pass 2: HTTP 400/);
 
   console.log("Relevance judge tests passed.");
 } finally {

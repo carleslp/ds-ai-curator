@@ -1365,7 +1365,8 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         allResources: recentCandidatePool.filter(({ url }) => !judgeRemoved.has(normalizeUrl(url))),
         selectionDecisions: selectionResult.decisions,
         editorialRoles,
-        ...(judgeMode === "enforce" && judge.status === "ok" ? { verifiedUrls: teachingEvidenceUrls(judge.verdicts) } : {})
+        // Every item has a verdict, even if some lack a second vote ("partial").
+        ...(judgeMode === "enforce" && judge.telemetry?.itemsUnjudged === 0 && judge.status !== "skipped" ? { verifiedUrls: teachingEvidenceUrls(judge.verdicts) } : {})
       },
       recommendedReadingBodyFetchDisabled() ? { fetchArticleBody: async () => null } : {}
     );

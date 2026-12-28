@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { DailyDigestResult } from "./digestService.js";
+import { resetJudgePacing } from "./relevanceJudge.js";
 import { buildDebugResponse, dailyDigestStatusCode } from "./digestResponse.js";
 import { renderEmail } from "./emailTemplate.js";
 import { loadLiveRejections } from "./liveRejections.js";
@@ -41,6 +42,8 @@ for (const name of ["OPENAI_API_KEY", "CURATOR_MAX_AGE_DAYS", "CURATOR_ALLOW_DAT
 
 let judgePrompts: string[] = [];
 let rankPrompts: string[] = [];
+// The judge's verdict on every article, per time it is asked; the last repeats.
+let verdictsInTurn = ["keep"];
 let omitted: string[] = [];
 const ownSignals = ["Variant rules moved into metadata.", "Token names carry intent.", "Accessibility gaps surface late."];
 let supportingSignals = ownSignals;
@@ -55,7 +58,7 @@ const sent = (): Ranked[] => rankPrompts.flatMap((prompt) => JSON.parse(prompt.s
 
 const verdictsFor = (prompt: string) =>
   [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>$/gm)].map(([, id]) => ({
-    id: Number(id), dsQuote: DS_QUOTE, aiQuote: AI_QUOTE, dsSubstance: 4, aiOrPracticeSubstance: 4, specificity: 4, audienceFit: 4, reason: "JUDGE-REASON", verdict: "keep"
+    id: Number(id), dsQuote: DS_QUOTE, aiQuote: AI_QUOTE, dsSubstance: 4, aiOrPracticeSubstance: 4, specificity: 4, audienceFit: 4, reason: "JUDGE-REASON", verdict: verdictsInTurn[Math.min(judgePrompts.length, verdictsInTurn.length) - 1]
   }));
 const issueFor = (candidates: Ranked[]) => ({
   date: "", trend_summary: "Contracts replace prose.", theSignal,
@@ -103,6 +106,7 @@ let runs = 0;
 async function run() {
   judgePrompts = [];
   rankPrompts = [];
+  resetJudgePacing();
   // A fresh copy each time: the module remembers what earlier runs published.
   const service = `./digestService.js?run=${(runs += 1)}`;
   const result: DailyDigestResult = await (await import(service)).getDailyDigest();
@@ -254,6 +258,21 @@ assert.ok(dropped.html.includes("Component contracts now decide") && !dropped.ht
 rewritten = {};
 supportingSignals = ownSignals;
 theSignal = ownSignal;
+
+// --- Contested verdicts (PR-141) ---
+
+// The live failure: the judge called these borderline on one run and keep on the
+// next, and with no keep the issue fell back (HTTP 503). Now it is outvoted.
+verdictsInTurn = ["borderline", "keep", "keep"];
+const unlucky = await run();
+assert.equal(unlucky.result.mode, "liveGemini");
+assert.equal(dailyDigestStatusCode(unlucky.result, false), 200);
+assert.equal(unlucky.pick, issue.pick);
+assert.deepEqual(unlucky.others, issue.others);
+// Twice borderline stays borderline, and still falls back.
+verdictsInTurn = ["borderline"];
+assert.equal((await run()).result.mode, "candidateFallbackEmptySelection");
+verdictsInTurn = ["keep"];
 
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);

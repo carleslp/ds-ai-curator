@@ -4,6 +4,7 @@ import { getDailyDigest } from "./digestService.js";
 import { supportedClaimFor } from "./editorialThesis.js";
 import { buildDebugResponse, dailyDigestStatusCode } from "./digestResponse.js";
 import { renderEmail } from "./emailTemplate.js";
+import { resetJudgePacing } from "./relevanceJudge.js";
 import { loadShortlistBodies } from "./shortlistBodies.js";
 import { lowercaseFirst } from "./textUtils.js";
 
@@ -41,6 +42,10 @@ let rankDown = false;
 // Titles the mocked judge rejects; it keeps everything else.
 let rejectedTitles: string[] = [];
 let borderlineTitles: string[] = [];
+// Borderline when first asked, keep afterwards.
+let firstBorderline: string[] = [];
+// Requests after the first are refused.
+let votesDown = false;
 // Titles the mocked ranking model leaves out of its answer.
 let omittedTitles: string[] = [];
 let pageResponse: (index: number) => Response | Promise<Response> = () => new Response("", { status: 404 });
@@ -83,6 +88,8 @@ let dsQuote = `${BODY_MARK}, and an agent reads that contract over MCP`;
 let aiQuote = "an agent reads that contract over MCP before it writes any React code";
 function judgeReply(prompt: string): string {
   const blocks = [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>\nTitle: (.*)$/gm)];
+  const label = (title: string) =>
+    rejectedTitles.includes(title) ? "reject" : borderlineTitles.includes(title) || (judgePrompts.length === 1 && firstBorderline.includes(title)) ? "borderline" : "keep";
   return JSON.stringify(
     blocks.map(([, id, title]) => ({
       id: Number(id),
@@ -93,7 +100,7 @@ function judgeReply(prompt: string): string {
       specificity: 4,
       audienceFit: 4,
       reason: "JUDGE-REASON",
-      verdict: rejectedTitles.includes(title) ? "reject" : borderlineTitles.includes(title) ? "borderline" : "keep"
+      verdict: label(title)
     }))
   );
 }
@@ -107,7 +114,7 @@ globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
     const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
     if (prompt.startsWith("You are a strict relevance judge")) {
       judgePrompts.push(prompt);
-      return judgeDown ? new Response("bad request", { status: 400 }) : geminiReply(judgeReply(prompt));
+      return judgeDown || (votesDown && judgePrompts.length > 1) ? new Response("bad request", { status: 400 }) : geminiReply(judgeReply(prompt));
     }
     rankPrompts.push(prompt);
     if (rankDown) return new Response("bad request", { status: 400 });
@@ -132,6 +139,7 @@ async function run(thesisEngine = "true") {
   process.env.THESIS_ENGINE = thesisEngine;
   rankPrompts = [];
   judgePrompts = [];
+  resetJudgePacing();
   logged.length = 0;
   const result = await getDailyDigest();
   return { result, html: renderEmail(result.digest), debug: buildDebugResponse(result) };
@@ -290,6 +298,22 @@ assert.ok(!enforced.html.includes("JUDGE-REASON"));
 // verified quote nothing is recommended, and the reason is recorded.
 borderlineTitles = [walkthrough.title];
 assert.equal((await run()).result.learningRecommendation.recommendedReading?.title, walkthrough.title);
+
+// PR-141: an unlucky first verdict on every article is outvoted.
+rejectedTitles = [];
+borderlineTitles = [];
+firstBorderline = everything;
+const voted = await run();
+assert.equal(voted.result.mode, "liveGemini");
+assert.deepEqual(voted.debug.judge.telemetry?.votes, Object.fromEntries(articles.map(({ url }) => [url, "B,K,K"]).sort()));
+assert.equal(voted.debug.judge.telemetry?.kept, 4);
+assert.equal(voted.debug.judge.telemetry?.requests, 3);
+assert.ok(voted.result.digest.editorsPick);
+assert.ok(!voted.html.includes("B,K,K"));
+firstBorderline = [];
+rejectedTitles = [accessibility.title];
+borderlineTitles = [walkthrough.title];
+
 const trueQuote = dsQuote;
 dsQuote = "Our design system team invented this sentence";
 const unverified = (await run()).result;
@@ -297,6 +321,14 @@ assert.equal(unverified.judge.status, "ok");
 assert.equal(unverified.digest.learningRecommendation, null);
 assert.match(unverified.learningRecommendation.teachingCandidatesRejected.find(({ url }) => url === walkthrough.url)?.reason ?? "", /verified quote/);
 assert.match(unverified.learningRecommendation.nullReason, /teachingCandidatesRejected/);
+// Missing votes make the judge "partial", but every item has a verdict, so
+// Recommended Reading still asks for a verified quote.
+votesDown = true;
+const votesMissing = (await run()).result;
+assert.equal(votesMissing.judge.status, "partial");
+assert.equal(votesMissing.judge.telemetry?.itemsUnjudged, 0);
+assert.equal(votesMissing.digest.learningRecommendation, null);
+votesDown = false;
 dsQuote = trueQuote;
 borderlineTitles = [];
 

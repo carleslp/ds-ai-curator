@@ -268,7 +268,9 @@ export type JudgeProvider = "gemini" | "groq";
 
 export type JudgeTelemetry = {
   // partial: some items got no usable verdict (failed chunk, or omitted or
-  // invalid in the response) and stay unjudged. skipped: nothing to judge.
+  // invalid in the response) and stay unjudged, or a contested item is missing
+  // a vote (request cap, pacing, deadline or a failed request). itemsUnjudged
+  // tells the two apart. skipped: nothing to judge.
   status: "ok" | "partial" | "failed" | "skipped";
   model: string;
   durationMs: number;
@@ -276,6 +278,7 @@ export type JudgeTelemetry = {
   attempted: boolean;
   // True when any item passes through unjudged because of a failure.
   failedOpen: boolean;
+  // chunks, chunksFailed and chunkProviders describe the first pass only.
   chunks: number;
   chunksFailed: number;
   itemsJudged: number;
@@ -290,6 +293,16 @@ export type JudgeTelemetry = {
   // Which provider produced each chunk's verdicts, in chunk order; null for a
   // chunk that failed everywhere. "groq" only after Gemini failed that chunk.
   chunkProviders: (JudgeProvider | null)[];
+  // Passes started: 1, 2 when anything was contested, 3 when two votes differed.
+  passes: number;
+  // Each judged item's verdict per pass, by URL: "K,B,K" (keep, borderline,
+  // reject). A vote that failed is left out.
+  votes: Record<string, string>;
+  // Items whose votes were not all the same.
+  flippedItems: number;
+  // Gemini requests including retries, plus one per chunk handed to Groq (what
+  // callGroqJson repeats inside is not visible here).
+  requests: number;
   // Set only when at least one chunk was judged by the Groq failover.
   groqModel?: string;
   failureReason?: string;
@@ -399,13 +412,15 @@ const responseSchema = {
 // differ. (From the API reference; not checked with a real request.)
 const judgeSeed = 140;
 
-export function buildJudgeRequestBody(items: readonly JudgeItem[]): string {
+// The seed differs per pass: a lone contested item would otherwise get the very
+// same request again, which is not a second opinion.
+export function buildJudgeRequestBody(items: readonly JudgeItem[], pass = 1): string {
   return JSON.stringify({
     contents: [{ parts: [{ text: buildJudgePrompt(items) }] }],
     generationConfig: {
       temperature: 0,
       topP: 1,
-      seed: judgeSeed,
+      seed: judgeSeed + pass - 1,
       responseMimeType: "application/json",
       responseSchema,
       // 2.5 Flash thinks by default; that latency does not fit the budget.
@@ -419,18 +434,97 @@ function byUrl(a: JudgeItem, b: JudgeItem): number {
   return a.url < b.url ? -1 : a.url > b.url ? 1 : 0;
 }
 
-async function geminiVerdictText(items: readonly JudgeItem[], apiKey: string, signal: AbortSignal): Promise<string> {
+export const defaultJudgeMaxRequests = 10;
+// Gemini's free tier allows about 10 a minute; ranking needs one or two of them.
+export const maxJudgeRequestsPerMinute = 8;
+const minuteMs = 60_000;
+
+export function judgeMaxRequests(): number {
+  const parsed = Number(process.env.CURATOR_JUDGE_MAX_REQUESTS);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : defaultJudgeMaxRequests;
+}
+
+// When this process last sent Gemini judge requests. Shared by every run in it,
+// because the quota is.
+let geminiSentAt: number[] = [];
+
+export function resetJudgePacing(): void {
+  geminiSentAt = [];
+}
+
+function pacingWaitMs(): number {
+  const now = Date.now();
+  geminiSentAt = geminiSentAt.filter((sentAt) => now - sentAt < minuteMs);
+  const blocking = geminiSentAt[geminiSentAt.length - maxJudgeRequestsPerMinute];
+  return blocking === undefined ? 0 : blocking + minuteMs - now;
+}
+
+// Counts one issue's requests against the cap and the pace.
+class RequestBudget {
+  used = 0;
+  // Requests kept back so that every first-pass chunk can still go to Groq.
+  reserved = 0;
+  private readonly cap = judgeMaxRequests();
+  constructor(private readonly deadlineAt: number) {}
+
+  private assertBelowCap(): void {
+    if (this.used >= this.cap) throw new Error(`request cap of ${this.cap} reached`);
+  }
+
+  // Used directly by the first pass, which the pace never holds back: without a
+  // first verdict an item goes through unjudged, which is worse than a 429.
+  takeGemini(): void {
+    this.assertBelowCap();
+    this.used += 1;
+    geminiSentAt.push(Date.now());
+  }
+
+  // Waits for the pace, but only if the wait fits in the time left.
+  async takeVote(signal: AbortSignal): Promise<void> {
+    for (let wait = pacingWaitMs(); wait > 0; wait = pacingWaitMs()) {
+      this.assertBelowCap();
+      if (Date.now() + wait >= this.deadlineAt) {
+        throw new Error(`pace of ${maxJudgeRequestsPerMinute} requests per minute reached`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    signal.throwIfAborted();
+    this.takeGemini();
+  }
+
+  // A retry never waits: it is sent now or not at all.
+  readonly takeRetry = (): boolean => {
+    if (this.used + this.reserved >= this.cap || pacingWaitMs() > 0) return false;
+    this.takeGemini();
+    return true;
+  };
+
+  takeGroq(): void {
+    this.assertBelowCap();
+    this.used += 1;
+  }
+}
+
+async function geminiVerdictText(
+  items: readonly JudgeItem[],
+  apiKey: string,
+  signal: AbortSignal,
+  budget: RequestBudget,
+  pass: number
+): Promise<string> {
   if (forceGeminiFail()) {
     throw new Error(forcedGeminiFailureMessage);
   }
+  if (pass === 1) budget.takeGemini();
+  else await budget.takeVote(signal);
   const { response, retried } = await fetchWithSingleRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${judgeModel}:generateContent`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: buildJudgeRequestBody(items)
+      body: buildJudgeRequestBody(items, pass)
     },
-    { signal }
+    { signal, allowRetry: budget.takeRetry }
   );
   if (!response.ok) {
     // Redact before cutting, or the cut could leave part of a key behind.
@@ -502,23 +596,31 @@ function verdictsFromText(text: string, items: readonly JudgeItem[], provider: J
 }
 
 // Gemini first. Groq is tried for this chunk only when Gemini failed it, a
-// Groq key is set, and the shared deadline has not passed.
+// Groq key is set, and the shared deadline has not passed. Later passes stay
+// with Gemini: a vote from another model would not test the first one.
 async function judgeChunk(
   items: readonly JudgeItem[],
   apiKey: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  budget: RequestBudget,
+  pass: number
 ): Promise<{ verdicts: (JudgeVerdict | undefined)[]; provider: JudgeProvider }> {
   let geminiFailure: string;
   try {
-    return { verdicts: verdictsFromText(await geminiVerdictText(items, apiKey, signal), items, "gemini"), provider: "gemini" };
+    const text = await geminiVerdictText(items, apiKey, signal, budget, pass);
+    const verdicts = verdictsFromText(text, items, "gemini");
+    if (pass === 1) budget.reserved -= 1;
+    return { verdicts, provider: "gemini" };
   } catch (error) {
     geminiFailure = redactApiKey(error instanceof Error ? error.message : String(error), apiKey);
   }
   const groqKey = groqApiKey();
-  if (!groqKey || signal.aborted) {
+  if (pass > 1 || !groqKey || signal.aborted) {
     throw new Error(geminiFailure);
   }
+  budget.reserved -= 1;
   try {
+    budget.takeGroq();
     return { verdicts: verdictsFromText(await groqVerdictText(items, groqKey, signal), items, "groq"), provider: "groq" };
   } catch (error) {
     const groqFailure = redactGroqSecrets(error instanceof Error ? error.message : String(error), groqKey);
@@ -526,6 +628,41 @@ async function judgeChunk(
   }
 }
 
+function chunked(items: readonly JudgeItem[], size: number): JudgeItem[][] {
+  const chunks: JudgeItem[][] = [];
+  for (let start = 0; start < items.length; start += size) {
+    chunks.push(items.slice(start, start + size));
+  }
+  return chunks;
+}
+
+// The same items next to other neighbours and in another order, so that a
+// verdict caused by the neighbours does not repeat. Fixed per pass, so two runs
+// that contest the same items send the same requests.
+function regrouped(items: readonly JudgeItem[], size: number, pass: number): JudgeItem[][] {
+  const half = Math.floor(items.length / 2);
+  const order = pass === 2 ? [...items].reverse() : [...items.slice(half), ...items.slice(0, half)];
+  const count = Math.ceil(items.length / size);
+  return Array.from({ length: count }, (_, chunk) => order.filter((_item, index) => index % count === chunk));
+}
+
+// Most votes wins; a tie goes to the stricter verdict. The result is one pass's
+// own verdict, never a mix, so its quotes were given for that verdict and were
+// checked with it. Among equals, the one with more verified quotes.
+export function decideByVotes(votes: readonly JudgeVerdict[]): JudgeVerdict {
+  const count = (label: JudgeVerdictLabel) => votes.filter(({ verdict }) => verdict === label).length;
+  const quality = (v: JudgeVerdict) => Number(v.dsQuoteVerified) * 2 + Number(v.aiQuoteVerified);
+  return [...votes].sort(
+    (a, b) => count(b.verdict) - count(a.verdict) || severity[b.verdict] - severity[a.verdict] || quality(b) - quality(a)
+  )[0];
+}
+
+const voteLetter: Record<JudgeVerdictLabel, string> = { keep: "K", borderline: "B", reject: "R" };
+
+// Pass 1 judges everything. Pass 2 judges the keeps and borderlines again, and
+// pass 3 only the items on which the first two differ. A reject is not asked
+// again: that keeps the request count down.
+//
 // Never throws. Any failure fails open: affected items get no verdict, so
 // applyJudgeVerdicts leaves them where they are, and the failure is logged and
 // recorded in telemetry.
@@ -542,14 +679,16 @@ export async function judgeCandidates(
   // feed order, and would move an item between chunks. Verdicts are returned in
   // input order.
   const sorted = [...items].sort(byUrl);
-  const chunks: JudgeItem[][] = [];
-  for (let start = 0; start < sorted.length; start += chunkSize) {
-    chunks.push(sorted.slice(start, start + chunkSize));
-  }
+  const chunks = chunked(sorted, chunkSize);
 
   const failures: string[] = [];
   let chunksFailed = 0;
-  const verdictByItem = new Map<JudgeItem, JudgeVerdict>();
+  const votesByItem = new Map<JudgeItem, JudgeVerdict[]>();
+  const votesOf = (item: JudgeItem) => votesByItem.get(item) ?? [];
+  const labels = (item: JudgeItem) => new Set(votesOf(item).map(({ verdict }) => verdict));
+  const budget = new RequestBudget(startedAt + budgetMs);
+  let passes = 0;
+  let votesMissing = false;
   const chunkProviders: (JudgeProvider | null)[] = chunks.map(() => null);
 
   if (chunks.length > 0 && !apiKey) {
@@ -568,32 +707,55 @@ export async function judgeCandidates(
         controller.abort(error);
       }, budgetMs);
     });
-    const settled = await Promise.allSettled(
-      chunks.map((chunk) => Promise.race([judgeChunk(chunk, apiKey, controller.signal), deadline]))
-    );
-    clearTimeout(timer);
-
-    for (const [index, result] of settled.entries()) {
-      if (result.status === "fulfilled") {
-        chunkProviders[index] = result.value.provider;
+    // Reports whether every item of the pass got its vote.
+    const runPass = async (pass: number, groups: JudgeItem[][]): Promise<boolean> => {
+      passes = pass;
+      const settled = await Promise.allSettled(
+        groups.map((group) => Promise.race([judgeChunk(group, apiKey, controller.signal, budget, pass), deadline]))
+      );
+      let complete = true;
+      for (const [index, result] of settled.entries()) {
+        if (result.status === "rejected") {
+          complete = false;
+          if (pass === 1) chunksFailed += 1;
+          const message = redactGroqSecrets(result.reason instanceof Error ? result.reason.message : String(result.reason), apiKey);
+          failures.push(pass === 1 ? message : `pass ${pass}: ${message}`);
+          continue;
+        }
+        if (pass === 1) chunkProviders[index] = result.value.provider;
         result.value.verdicts.forEach((verdict, position) => {
-          if (verdict) verdictByItem.set(chunks[index][position], verdict);
+          const item = groups[index][position];
+          if (verdict) votesByItem.set(item, [...votesOf(item), verdict]);
+          else if (pass > 1) {
+            complete = false;
+            failures.push(`pass ${pass}: response omitted or malformed some verdicts`);
+          }
         });
-      } else {
-        chunksFailed += 1;
-        const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
-        failures.push(redactGroqSecrets(message, apiKey));
+      }
+      return complete;
+    };
+
+    budget.reserved = groqApiKey() ? chunks.length : 0;
+    await runPass(1, chunks);
+    const contested = sorted.filter((item) => votesOf(item).some(({ verdict }) => verdict !== "reject"));
+    // With Gemini down for the whole first pass there is no one to ask again.
+    if (contested.length > 0 && chunkProviders.includes("gemini")) {
+      votesMissing = !(await runPass(2, regrouped(contested, chunkSize, 2)));
+      const disputed = contested.filter((item) => labels(item).size > 1);
+      if (disputed.length > 0) {
+        votesMissing = !(await runPass(3, regrouped(disputed, chunkSize, 3))) || votesMissing;
       }
     }
+    clearTimeout(timer);
   }
 
-  const verdicts = items.flatMap((item) => verdictByItem.get(item) ?? []);
+  const verdicts = items.flatMap((item) => (votesOf(item).length > 0 ? [decideByVotes(votesOf(item))] : []));
   const itemsUnjudged = items.length - verdicts.length;
   if (itemsUnjudged > 0 && chunksFailed === 0) {
     failures.push("response omitted or malformed some verdicts");
   }
   const failureReason = failures.length > 0 ? [...new Set(failures)].join("; ") : undefined;
-  const status = items.length === 0 ? "skipped" : verdicts.length === 0 ? "failed" : itemsUnjudged > 0 ? "partial" : "ok";
+  const status = items.length === 0 ? "skipped" : verdicts.length === 0 ? "failed" : itemsUnjudged > 0 || votesMissing ? "partial" : "ok";
   const count = (label: JudgeVerdictLabel) => verdicts.filter(({ verdict }) => verdict === label).length;
   const quoteChecks = verdicts.flatMap((v) => [
     ...(v.dsQuote.trim() ? [v.dsQuoteVerified] : []),
@@ -617,6 +779,12 @@ export async function judgeCandidates(
     quotesVerified: quoteChecks.filter(Boolean).length,
     quotesFailed: quoteChecks.filter((verified) => !verified).length,
     chunkProviders,
+    passes,
+    votes: Object.fromEntries(
+      sorted.filter((item) => votesOf(item).length > 0).map((item) => [item.url, votesOf(item).map(({ verdict }) => voteLetter[verdict]).join(",")])
+    ),
+    flippedItems: items.filter((item) => labels(item).size > 1).length,
+    requests: budget.used,
     ...(chunkProviders.includes("groq") ? { groqModel: groqModel() } : {}),
     ...(failureReason ? { failureReason } : {}),
     ...(status === "failed" ? { reason: failureReason } : {})
@@ -626,6 +794,8 @@ export async function judgeCandidates(
     console.error(
       `[relevanceJudge] ${status.toUpperCase()}, failing open: ${itemsUnjudged}/${items.length} items unjudged. ${failureReason}`
     );
+  } else if (votesMissing) {
+    console.error(`[relevanceJudge] PARTIAL, some contested items are missing a vote. ${failureReason}`);
   }
   return { verdicts, telemetry };
 }

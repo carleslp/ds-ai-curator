@@ -35,6 +35,7 @@ export const config = { maxDuration: 300 };
 |---|---|---|
 | `RELEVANCE_JUDGE` | `off`, `shadow`, `enforce` | `shadow` |
 | `BODY_FETCH_BUDGET_MS` | milliseconds | `12000` |
+| `CURATOR_JUDGE_MAX_REQUESTS` | most judge requests per issue, retries included | `10` |
 | `CURATOR_MAX_AGE_DAYS` | days; older dated items are dropped | `60` |
 | `GEMINI_API_KEY` | required by the judge | none |
 
@@ -44,12 +45,17 @@ export const config = { maxDuration: 300 };
 
 `shadow` and `enforce` also read the publication date from each fetched page when the source gave none. An item that turns out older than `CURATOR_MAX_AGE_DAYS` is dropped. With `off` no page is fetched, so undated items stay undated and can be old.
 
+The judge asks more than once. Pass 1 judges every item. Pass 2 judges the keeps and borderlines again, in other chunks. Pass 3 judges only the items on which the first two differ. The most common verdict wins, and a tie goes to the stricter one. All passes share the 15 seconds.
+
+Judge requests to Gemini are held to 8 in any minute per process, to leave room for ranking within the free tier's 10 or so. Only pass 1 is exempt. So within the 15 seconds an issue normally stops at 8 requests, and the cap of 10 matters mainly when Gemini fails and chunks go to Groq. Two runs within a minute of each other leave the second one short of votes: wait a minute between test runs.
+
 A redeploy is needed for a changed value to take effect.
 
 ## What to look at in `/api/debug-digest`
 
-- `judge.status`: `ok`, `partial`, `failed`, `skipped` or `off`. On `partial` and `failed`, items without a verdict go through unjudged. This does not set `degraded`, so check it here.
+- `judge.status`: `ok`, `partial`, `failed`, `skipped` or `off`. On `partial` and `failed`, items without a verdict go through unjudged. `partial` with `judge.telemetry.itemsUnjudged` at 0 means something milder: every item has a verdict, but some are missing a second or third vote (`failureReason` says why). This does not set `degraded`, so check it here.
 - `judge.verdicts`: one entry per item, with scores, quotes and a reason.
+- `judge.telemetry.votes`: each item's verdicts in order, such as `K,B,K` (keep, borderline, reject). `flippedItems` counts the items whose votes differ, `passes` how many passes ran, and `requests` how many requests were made. `chunks`, `chunksFailed` and `chunkProviders` describe pass 1 only.
 - `judge.removedUrls`: what enforce mode removed.
 - `editorialSelection[].articleEvidence`: `true` when a judge verdict replaced the teaser checks for that item.
 - `judge.emptySelection`: present only when selection returned nothing although the judge had kept something. It lists those items, the one that can go out as the only item, and why the others cannot. In shadow mode it only reports.
@@ -73,7 +79,7 @@ Groq renames and retires models. The previous default, `llama-3.3-70b-versatile`
 
 Requests ask for `response_format: json_object`. If the model refuses that with an HTTP 400 that names `response_format`, the same request goes out once more without it, and the answer has to pass the same JSON and schema checks. For ranking, `providerAttempts` then shows `groq: failed` followed by the result of the second request. For the judge it is only in the function log. Whether `openai/gpt-oss-120b` accepts the setting has not been checked with a real request.
 
-Order for ranking: OpenAI (if its key is set), Gemini, then Groq. For the relevance judge: Gemini, then Groq, per chunk. Same prompt, same timeout and single retry, same validation. A Groq answer that is not valid JSON, is cut off, or fails the schema is rejected, not repaired. Quote verification and the design-system anchor apply to Groq verdicts unchanged.
+Order for ranking: OpenAI (if its key is set), Gemini, then Groq. For the relevance judge: Gemini, then Groq, per chunk, in pass 1 only. Same prompt, same timeout and single retry, same validation. A Groq answer that is not valid JSON, is cut off, or fails the schema is rejected, not repaired. Quote verification and the design-system anchor apply to Groq verdicts unchanged.
 
 What you will see in `/api/debug-digest` after a ranking failover: `providerUsed: "groq"`, `mode: "liveGroq"`, `synthesisMode: "providerFallback"`, `providerAttempts` with the failed attempts first and `groq: success` last, and the failed providers in `providerFailures`. `degraded` follows the existing rule (a clean answer from a later provider is not degraded; repairs and omissions still are), so check `synthesisMode`, not `degraded`, to see that a failover happened. If Groq fails too, the run falls back as before, with `degraded: true` and every failure listed. For the judge, `judge.telemetry.chunkProviders` lists the provider per chunk (`null` = failed everywhere) and `groqModel` appears when Groq judged any chunk.
 

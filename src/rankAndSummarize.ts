@@ -1140,8 +1140,10 @@ export function redactApiKey(text: string, apiKey?: string): string {
 export async function fetchWithSingleRetry(
   url: string,
   init: RequestInit,
-  options: { signal?: AbortSignal } = {}
+  // allowRetry is asked once, before the retry; false keeps the first outcome.
+  options: { signal?: AbortSignal; allowRetry?: () => boolean } = {}
 ): Promise<{ response: Response; retried: boolean }> {
+  const mayRetry = () => options.allowRetry?.() ?? true;
   const attempt = async () => {
     options.signal?.throwIfAborted();
     const timeout = AbortSignal.timeout(llmTimeoutMs());
@@ -1152,12 +1154,13 @@ export async function fetchWithSingleRetry(
   let first: Response;
   try {
     first = await attempt();
-  } catch {
+  } catch (error) {
     // Network error or timeout: retry once.
+    if (!mayRetry()) throw error;
     await jitter();
     return { response: await attempt(), retried: true };
   }
-  if (isRetryableStatus(first.status)) {
+  if (isRetryableStatus(first.status) && mayRetry()) {
     await first.text().catch(() => undefined);
     await jitter();
     return { response: await attempt(), retried: true };

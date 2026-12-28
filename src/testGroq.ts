@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { getDailyDigest } from "./digestService.js";
 import { buildDebugResponse } from "./digestResponse.js";
 import { forceGeminiFail } from "./groqConfig.js";
-import { judgeCandidates, type JudgeItem } from "./relevanceJudge.js";
+import { judgeCandidates, resetJudgePacing, type JudgeItem } from "./relevanceJudge.js";
 
 // PR-115: Groq as an optional failover for the ranking step. The real pipeline
 // runs with only the network mocked: feeds, article pages, Gemini and Groq.
@@ -295,6 +295,7 @@ const judgeNow = async (items: JudgeItem[], opts = {}) => {
   judgeGeminiCalls = 0;
   judgeGroqCalls = [];
   judgeLogged.length = 0;
+  resetJudgePacing();
   return judgeCandidates(items, { apiKey: GEMINI_KEY, ...opts });
 };
 const groqVerdicts = (prompt: string, overrides: Record<string, unknown> = {}) =>
@@ -326,6 +327,22 @@ assert.deepEqual(judgeCall.body.response_format, { type: "json_object" });
 assert.ok(judgeCall.body.messages.some((m: { content: string }) => m.content.startsWith("You are a strict relevance judge")));
 assert.ok(!judgeCall.url.includes(GROQ_KEY));
 assert.ok(!JSON.stringify(judged.telemetry).includes(GROQ_KEY));
+
+// PR-141: Groq only stands in for the first pass. No vote is asked of a Gemini
+// that failed every chunk, and none goes to Groq.
+assert.equal(judgeGeminiCalls, 1);
+assert.equal(judged.telemetry.passes, 1);
+assert.equal(judged.telemetry.requests, 2);
+
+// Five chunks with Gemini overloaded: the cap leaves room for every chunk to
+// reach Groq, so none is retried on Gemini first.
+judgeGemini = () => new Response("busy", { status: 503 });
+judged = await judgeNow(Array.from({ length: 30 }, (_, n) => judgeItem(n)));
+assert.equal(judged.telemetry.status, "ok");
+assert.deepEqual(judged.telemetry.chunkProviders, Array(5).fill("groq"));
+assert.equal(judgeGeminiCalls, 5);
+assert.equal(judged.telemetry.requests, 10);
+judgeGemini = () => new Response("bad request", { status: 400 });
 
 // The judge asks again without response_format too (PR-128).
 judgeGroq = (prompt) => (judgeGroqCalls.at(-1)!.body.response_format ? formatRefusal() : groqVerdicts(prompt));
