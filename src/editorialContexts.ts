@@ -120,7 +120,7 @@ function slimEvidence(evidence: SignalEvidence | null | undefined): SlimEvidence
     source: evidence.resourceRef.source,
     role: evidence.role,
     stance: evidence.stance,
-    contribution: truncateText(cleanText(evidence.contribution), 220),
+    contribution: truncateText(cleanText(evidence.supportedClaim), 220),
     independenceMarker: evidence.independenceMarker
   };
 }

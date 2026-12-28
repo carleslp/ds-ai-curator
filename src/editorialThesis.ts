@@ -16,7 +16,12 @@ export type SignalEvidence = {
   };
   stance: EvidenceStance;
   role: EvidenceRole;
+  // Internal: a fixed sentence per topic group, used for grouping and scoring.
+  // Not for readers, because nothing checks that it is true of the article.
   contribution: string;
+  // The sentence about this article a reader may see. "" when its own title and
+  // teaser support none of the fixed claims.
+  supportedClaim: string;
   independenceMarker: string;
   editorialWeight?: number | null;
 };
@@ -128,7 +133,9 @@ export type EvidenceReasoningEntry = {
   url: string;
   source: string;
   role: EvidenceRole;
+  // Internal, like SignalEvidence.contribution.
   uniqueContribution: string;
+  supportedClaim: string;
   duplicateWith: string | null;
   status: "kept" | "discarded";
   reason: string;
@@ -386,6 +393,52 @@ function evidenceContribution(candidate: CandidateResource, decision: EditorialS
   return `Supports the claim through ${topicFocus || "mature Design System workflow"} evidence tied to the selected resource.`;
 }
 
+const aboutAi = /\bai\b|\bagents?\b|\bagentic\b|\bllms?\b|\bmcp\b|\bcopilot\b|\bgenerative\b|\bgenerated\b/;
+
+// Each fixed claim with everything the article itself has to mention. A loose
+// match put "Figma metadata is shaping whether generated UI can reuse system
+// components" on a news item that mentions neither metadata nor reuse.
+const fixedClaims: Array<{ claim: string; requires: RegExp[] }> = [
+  {
+    claim: "Accessibility is becoming part of AI-assisted Design System verification.",
+    requires: [aboutAi, /\b(?:accessibility|a11y|wcag)\b/, /\b(?:checks?|checking|tests?|testing|audits?|verif\w+|validat\w+|reviews?)\b/]
+  },
+  {
+    claim: "QA rules are becoming enforceable checks for assisted delivery.",
+    requires: [aboutAi, /\bqa\b|\b(?:visual )?regression\b|\btest automation\b/, /\b(?:rules?|checks?|gates?|enforc\w+|blocks?|automat\w+)\b/]
+  },
+  {
+    claim: "Governance is becoming an operating constraint for AI-assisted changes.",
+    requires: [aboutAi, /\b(?:governance|guardrails?)\b/]
+  },
+  {
+    claim: "Token intent is becoming operational context, not naming convention.",
+    requires: [aboutAi, /\bdesign tokens?\b|\bsemantic tokens?\b|\btoken semantics\b|\bfigma variables\b/, /\b(?:semantics?|intent|meaning|context)\b/]
+  },
+  {
+    claim: "Figma metadata is shaping whether generated UI can reuse system components.",
+    requires: [/\bfigma\b/, /\bmetadata\b/, /\bgenerat\w+|\bdesign[- ]to[- ]code\b/, /\bcomponents?\b/]
+  },
+  {
+    claim: "Component metadata is becoming executable knowledge for agents.",
+    requires: [aboutAi, /\bcomponent (?:metadata|manifests?)\b|\bdocgen\b/]
+  },
+  {
+    claim: "Documentation is becoming machine-readable system context.",
+    requires: [/\b(?:docs?|documentation)\b/, /\b(?:machine|agent|ai)[- ](?:readable|ready)\b|\bllms\.txt\b|\brag\b/]
+  },
+  {
+    claim: "Implementation APIs are becoming part of the AI-readable system surface.",
+    requires: [aboutAi, /\bcomponent apis?\b/]
+  }
+];
+
+// Reads only what the article says about itself, never our own sentences.
+export function supportedClaimFor(candidate: Pick<CandidateResource, "title" | "snippet" | "cleanSummary">): string {
+  const text = `${candidate.title} ${candidate.snippet} ${candidate.cleanSummary}`.toLowerCase();
+  return fixedClaims.find(({ requires }) => requires.every((pattern) => pattern.test(text)))?.claim ?? "";
+}
+
 function isCounterEvidence(decision: EditorialSelectionDecision): boolean {
   const text = `${decision.rejectionReason} ${decision.skippedBecause} ${decision.missionReason} ${decision.editorialValueReason}`.toLowerCase();
   return /\b(challenge|limits?|weakens?|complicat|contradict|counter|risk|not strong enough)\b/.test(text);
@@ -403,6 +456,7 @@ function buildEvidence(candidate: CandidateResource, decision: EditorialSelectio
     stance,
     role: stance === "contradicts" ? "counter" : "context",
     contribution: evidenceContribution(candidate, decision),
+    supportedClaim: supportedClaimFor(candidate),
     independenceMarker: sourceDomain(candidate.url) || candidate.source,
     editorialWeight: roundScore(evidenceStrength(decision) / 100)
   };
@@ -870,6 +924,7 @@ function reasonEvidence(items: EvidenceCandidate[], leadUrl: string): {
         source: item.evidence.resourceRef.source,
         role: item.evidence.role,
         uniqueContribution,
+        supportedClaim: item.evidence.supportedClaim,
         duplicateWith: duplicate.evidence.resourceRef.title,
         status: "discarded",
         reason: "No additional explanatory value beyond an Evidence item already covering this contribution."
@@ -885,6 +940,7 @@ function reasonEvidence(items: EvidenceCandidate[], leadUrl: string): {
       source: item.evidence.resourceRef.source,
       role: item.evidence.role,
       uniqueContribution,
+      supportedClaim: item.evidence.supportedClaim,
       duplicateWith: null,
       status: "kept",
       reason: `${evidenceReasoningQuestion(item.evidence.role)} ${uniqueContribution}`

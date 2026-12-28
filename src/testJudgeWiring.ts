@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { CandidateResource } from "./collectCandidates.js";
 import { getDailyDigest } from "./digestService.js";
+import { supportedClaimFor } from "./editorialThesis.js";
 import { buildDebugResponse, dailyDigestStatusCode } from "./digestResponse.js";
 import { renderEmail } from "./emailTemplate.js";
 import { loadShortlistBodies } from "./shortlistBodies.js";
@@ -445,6 +446,39 @@ for (const engine of ["true", "false"]) {
     assert.ok(!read.html.toLowerCase().includes(internal.toLowerCase()), `reader copy must not contain "${internal}"`);
   }
 }
+
+// --- Fixed claims (PR-114) ---
+
+// The 2026-12-28 card. The title mentions neither metadata nor reuse, so the
+// card keeps its own summary, as a card and in the fallback issue alike.
+const FIGMA_CLAIM = "Figma metadata is shaping whether generated UI can reuse system components.";
+feedArticles = [layers];
+const plain = await run();
+const card = plain.result.digest.editorsPick ?? plain.result.digest.resources[0];
+assert.equal(card.url, layers.url);
+assert.equal(card.summary, "Team 0 replaced prose guidance with testable contracts.");
+assert.ok(plain.html.includes(card.summary));
+rankDown = true;
+const plainFallback = await run();
+assert.ok(plainFallback.html.includes(layers.url));
+rankDown = false;
+for (const { html } of [plain, plainFallback]) {
+  for (const absent of [FIGMA_CLAIM, "Makes the thesis concrete:", "Reveals how Figma metadata affects"]) assert.ok(!html.includes(absent), absent);
+}
+feedArticles = [drift, layers];
+
+const claimOf = (title: string, snippet = "") => supportedClaimFor({ title, snippet, cleanSummary: snippet });
+assert.equal(claimOf(layers.title), "");
+assert.equal(claimOf("Figma component metadata decides what generated code can reuse"), FIGMA_CLAIM);
+assert.equal(claimOf(lead.title, lead.description), "Component metadata is becoming executable knowledge for agents.");
+assert.equal(claimOf(accessibility.title, accessibility.description), "Accessibility is becoming part of AI-assisted Design System verification.");
+assert.equal(claimOf(tokenArticle.title, tokenArticle.description), "Token intent is becoming operational context, not naming convention.");
+// One word is not a match: a review is not a QA rule, and LLM tokens are not design tokens.
+for (const title of ["An agent wrote my performance review", "Cut the tokens your agent sends as context", "A latest-docs roundup", "Accessibility at our company", "Governance without software"]) {
+  assert.equal(claimOf(title), "", title);
+}
+// A claim the article does support is still printed.
+assert.ok(allKept.html.includes("Accessibility is becoming part of AI-assisted Design System verification."));
 
 // --- Empty selection (PR-104) ---
 

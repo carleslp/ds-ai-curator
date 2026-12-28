@@ -119,10 +119,14 @@ export function extractNarrativeFrame(input: NarrativeExtractionInput): Narrativ
   const evidenceText = [dominantStory, themeAnchor, input.leadSignal.whyNow, leadContribution, ...kept].join(" ");
   const oldAssumption = oldAssumptionFor(evidenceText);
   const newReality = newRealityFor(evidenceText);
-  const supportingObservations = kept
-    .filter((contribution) => contribution !== leadContribution)
+  // Readers get only claims the articles themselves support. The wording above
+  // may still use the internal contributions to recognise the topic.
+  const leadClaim = input.representativeLeadEvidence?.supportedClaim ?? "";
+  const claims = input.evidenceReasoning.entries.filter((entry) => entry.status === "kept").map((entry) => entry.supportedClaim);
+  const supportingObservations = [...new Set(claims)]
+    .filter((claim) => claim && claim !== leadClaim)
     .slice(0, 3)
-    .map((contribution) => compact(contribution, 150));
+    .map((claim) => compact(claim, 150));
   const implicationForDesignSystemTeams = hasPattern(evidenceText, /accessibility|qa|governance/)
     ? "Mature teams need system rules that can block weak AI-assisted changes before review turns into cleanup."
     : "Mature teams need component intent, documentation, and implementation context to become explicit enough for assisted work to be reviewed against the same rules humans use.";
@@ -136,7 +140,7 @@ export function extractNarrativeFrame(input: NarrativeExtractionInput): Narrativ
     newReality,
     narrativeThesis: compact(`${newReality} ${implicationForDesignSystemTeams}`, 240),
     whyNow: compact(input.leadSignal.whyNow, 220),
-    leadProof: compact(leadContribution, 180),
+    leadProof: compact(leadClaim, 180),
     supportingObservations,
     implicationForDesignSystemTeams,
     readerTakeaway,

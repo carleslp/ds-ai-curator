@@ -79,10 +79,6 @@ function withoutPeriod(value: string): string {
   return cleanText(value).replace(/[.!?]+$/g, "");
 }
 
-function entryForUrl(evidenceReasoning: EvidenceReasoningDebug, url: string) {
-  return evidenceReasoning.entries.find((entry) => entry.url === url);
-}
-
 function evidenceMappingFor(input: EditorialBriefInput): EditorialBriefEvidenceMapping[] {
   const allEvidence = [
     input.representativeLeadEvidence,
@@ -90,8 +86,6 @@ function evidenceMappingFor(input: EditorialBriefInput): EditorialBriefEvidenceM
   ].filter((evidence): evidence is SignalEvidence => Boolean(evidence));
 
   return allEvidence.map((evidence) => {
-    const reasoningEntry = entryForUrl(input.evidenceReasoning, evidence.resourceRef.url);
-    const contribution = reasoningEntry?.uniqueContribution || evidence.contribution;
     const roleLabel =
       evidence.role === "lead"
         ? "Makes the thesis concrete"
@@ -106,7 +100,8 @@ function evidenceMappingFor(input: EditorialBriefInput): EditorialBriefEvidenceM
       url: evidence.resourceRef.url,
       source: evidence.resourceRef.source,
       evidentialRole: roleLabel,
-      supportsBrief: compact(`${roleLabel}: ${contribution}`, 220)
+      // "" leaves the card with its own summary.
+      supportsBrief: evidence.supportedClaim ? compact(`${roleLabel}: ${evidence.supportedClaim}`, 220) : ""
     };
   });
 }
@@ -122,9 +117,7 @@ export function buildEditorialBrief(input: EditorialBriefInput): EditorialBrief 
     return emptyBrief;
   }
 
-  const supportingEvidence = frame.supportingObservations.length
-    ? frame.supportingObservations
-    : input.evidenceReasoning.entries.filter((entry) => entry.status === "kept").map((entry) => entry.uniqueContribution).slice(1, 4);
+  const supportingEvidence = frame.supportingObservations;
   const immediate = compact(frame.implicationForDesignSystemTeams, 180);
   // newRealityFor()/readerTakeaway in narrativeExtraction.ts are a small fixed
   // set of literal sentences (not free LLM text), so the combined length is
