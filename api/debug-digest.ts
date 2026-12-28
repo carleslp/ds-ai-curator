@@ -27,7 +27,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
     return;
   }
 
-  const result = await getDailyDigest();
+  const result = await getDailyDigest({ persist: false });
 
   response.setHeader("Cache-Control", "no-store");
   response.status(200).json(buildDebugResponse(result));

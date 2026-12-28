@@ -1,6 +1,6 @@
 import { getDailyDigest } from "../src/digestService.js";
 import { checkDigestAuth } from "../src/auth.js";
-import { buildDailyDigestResponse, dailyDigestStatusCode, isAllowDegraded } from "../src/digestResponse.js";
+import { buildDailyDigestResponse, dailyDigestStatusCode, isAllowDegraded, isDryRun } from "../src/digestResponse.js";
 
 type VercelRequest = {
   method?: string;
@@ -28,7 +28,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
     return;
   }
 
-  const result = await getDailyDigest();
+  const result = await getDailyDigest({ persist: !isDryRun(request.query?.dryRun) });
 
   response.setHeader("Cache-Control", "no-store");
   response

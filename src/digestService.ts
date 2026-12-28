@@ -225,6 +225,8 @@ export type DailyDigestResult = {
   omittedByModel: { title: string; url: string }[];
   thesisEngineEnabled: boolean;
   thesisLedgerEnabled: boolean;
+  // Additive (PR-149): true only when this generation appended to the ledger.
+  ledgerPersisted: boolean;
   thesisLedgerEntryCount: number;
   thesisLedgerPreview: ThesisLedgerPreview;
   leadSignal: CandidateSignal | null;
@@ -1152,7 +1154,15 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   throw providerError;
 }
 
-export async function getDailyDigest(): Promise<DailyDigestResult> {
+export type GetDailyDigestOptions = {
+  // PR-149: false makes the generation read-only. It still reads the ledger and
+  // the recent-selection history, but writes neither of them nor the digest cache.
+  persist?: boolean;
+};
+
+export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promise<DailyDigestResult> {
+  const persist = options.persist !== false;
+  let ledgerPersisted = false;
   const hasOpenAIKey = Boolean(process.env.OPENAI_API_KEY);
   const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
   const usableProviderCount = [hasOpenAIKey, hasGeminiKey].filter(Boolean).length;
@@ -1399,7 +1409,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         applyLeadSignal(buildCandidateFallbackDigest(selectionResult), leadSignal),
         learningRecommendation
       );
-      if (fallbackDigest.resources.length > 0) {
+      if (persist && fallbackDigest.resources.length > 0) {
         rememberDigest(fallbackDigest);
       }
       synthesisMode = "candidateFallback";
@@ -1414,6 +1424,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         ]),
         thesisEngineEnabled,
         thesisLedgerEnabled,
+        ledgerPersisted,
         thesisLedgerEntryCount,
         thesisLedgerPreview,
         leadSignal,
@@ -1510,9 +1521,13 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       const editorialDigest = applyLearningRecommendation(applyLeadSignal(editorialAssembly.digest, leadSignal), learningRecommendation);
       console.log(`Step 7: LLM ranking/summarization completed (${editorialDigest.resources.length} selected).`);
 
-      cachedDigest = editorialDigest;
-      rememberDigest(editorialDigest);
-      console.log("Step 8: Digest cached.");
+      if (persist) {
+        cachedDigest = editorialDigest;
+        rememberDigest(editorialDigest);
+        console.log("Step 8: Digest cached.");
+      } else {
+        console.log("Step 8: dry run, digest not cached and recent history not updated.");
+      }
 
       // Step 8b: Persist this issue's thesis to the ledger (P3). This is the
       // write that was specified but never wired — the reason the ledger stayed
@@ -1554,9 +1569,12 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
             alreadyCitedEvidenceRefs: continuity.alreadyCitedEvidenceRefs,
             isLikelyRepeat: continuity.isLikelyRepeat
           };
-          await appendThesisLedgerEntry(ledgerEntry);
+          if (persist) {
+            await appendThesisLedgerEntry(ledgerEntry);
+            ledgerPersisted = true;
+          }
           liveLedgerPreview = await createLedgerPreview();
-          console.log(`Step 8b: Thesis Ledger appended (${priorEntries.length} -> ${liveLedgerPreview.totalEntries}). ${continuity.reason}`);
+          console.log(`Step 8b: Thesis Ledger ${persist ? "appended" : "read only (dry run)"} (${priorEntries.length} -> ${liveLedgerPreview.totalEntries}). ${continuity.reason}`);
           if (continuity.isLikelyRepeat) {
             console.warn("Thesis Ledger: this issue repeats a prior thesis on overlapping evidence — continuity/dedup should intervene before publishing.");
           }
@@ -1610,6 +1628,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         ),
         thesisEngineEnabled,
         thesisLedgerEnabled,
+        ledgerPersisted,
         thesisLedgerEntryCount: liveLedgerPreview.totalEntries,
         thesisLedgerPreview: liveLedgerPreview,
         leadSignal,
@@ -1685,7 +1704,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       console.log(`Daily digest mode: candidateFallback (${fallbackDigest.resources.length} resources).`);
 
       if (hasRenderableDigestContent(fallbackDigest)) {
-        rememberDigest(fallbackDigest);
+        if (persist) rememberDigest(fallbackDigest);
         return {
           digest: fallbackDigest,
           mode: "candidateFallback",
@@ -1694,6 +1713,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
           ...synthesisDebug(true, fallbackReason, ["candidateFallbackDigest", "representativeRenderingAssembly"]),
           thesisEngineEnabled,
           thesisLedgerEnabled,
+          ledgerPersisted,
           thesisLedgerEntryCount,
           thesisLedgerPreview,
           leadSignal,
@@ -1755,6 +1775,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
           ...synthesisDebug(true, fallbackReason, ["emptySelectionDigest"]),
           thesisEngineEnabled,
           thesisLedgerEnabled,
+          ledgerPersisted,
           thesisLedgerEntryCount,
           thesisLedgerPreview,
           leadSignal,
@@ -1818,6 +1839,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
           ...synthesisDebug(true, fallbackReason, ["cachedDigest"]),
           thesisEngineEnabled,
           thesisLedgerEnabled,
+          ledgerPersisted,
           thesisLedgerEntryCount,
           thesisLedgerPreview,
           leadSignal,
@@ -1876,6 +1898,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         ...synthesisDebug(true, fallbackReason, ["emergencyFallbackDigest"]),
         thesisEngineEnabled,
         thesisLedgerEnabled,
+        ledgerPersisted,
         thesisLedgerEntryCount,
         thesisLedgerPreview,
         leadSignal,
@@ -1940,6 +1963,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         ...synthesisDebug(true, fallbackReason, ["emptySelectionDigest"]),
         thesisEngineEnabled,
         thesisLedgerEnabled,
+        ledgerPersisted,
         thesisLedgerEntryCount,
         thesisLedgerPreview,
         leadSignal,
@@ -2003,6 +2027,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         ...synthesisDebug(true, fallbackReason, ["cachedDigest"]),
         thesisEngineEnabled,
         thesisLedgerEnabled,
+        ledgerPersisted,
         thesisLedgerEntryCount,
         thesisLedgerPreview,
         leadSignal,
@@ -2062,6 +2087,7 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
       ...synthesisDebug(true, fallbackReason, ["emergencyFallbackDigest"]),
       thesisEngineEnabled,
       thesisLedgerEnabled,
+      ledgerPersisted,
       thesisLedgerEntryCount,
       thesisLedgerPreview,
       leadSignal,

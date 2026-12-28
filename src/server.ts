@@ -5,7 +5,8 @@ import {
   buildDailyDigestResponse,
   buildDebugResponse,
   dailyDigestStatusCode,
-  isAllowDegraded
+  isAllowDegraded,
+  isDryRun
 } from "./digestResponse.js";
 
 const port = Number(process.env.PORT ?? 3001);
@@ -50,9 +51,10 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  const result = await getDailyDigest();
+  const isDebugRoute = url.pathname === "/api/debug-digest";
+  const result = await getDailyDigest({ persist: !isDebugRoute && !isDryRun(url.searchParams.get("dryRun")) });
 
-  if (url.pathname === "/api/debug-digest") {
+  if (isDebugRoute) {
     jsonResponse(response, 200, buildDebugResponse(result));
     return;
   }

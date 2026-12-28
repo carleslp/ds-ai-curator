@@ -40,6 +40,7 @@ export function buildDebugResponse(result: DailyDigestResult) {
     fallbackSectionsApplied: result.fallbackSectionsApplied,
     thesisEngineEnabled: result.thesisEngineEnabled,
     thesisLedgerEnabled: result.thesisLedgerEnabled,
+    ledgerPersisted: result.ledgerPersisted,
     hasThesisLedger: result.thesisLedgerEnabled,
     thesisLedgerEntryCount: result.thesisLedgerEntryCount,
     thesisLedgerPreview: result.thesisLedgerPreview,
@@ -146,6 +147,12 @@ export function buildDailyDigestResponse(result: DailyDigestResult) {
 export function isAllowDegraded(value: string | string[] | null | undefined): boolean {
   const first = Array.isArray(value) ? value[0] : value;
   return first === "1";
+}
+
+// PR-149: ?dryRun=1 (or true) makes a manual call read-only. Make must not send it.
+export function isDryRun(value: string | string[] | null | undefined): boolean {
+  const first = Array.isArray(value) ? value[0] : value;
+  return first === "1" || first === "true";
 }
 
 export function dailyDigestStatusCode(
