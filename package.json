@@ -20,6 +20,7 @@
     "test:pick": "npm run build && node dist/src/testEditorsPickDedupe.js",
     "test:bench": "npm run build && node dist/src/testRelevanceBenchmark.js",
     "test:prompt": "npm run build && node dist/src/testPrompt.js",
+    "test:body": "npm run build && node dist/src/testArticleBody.js",
     "start": "node dist/src/server.js",
     "start:server": "node dist/src/server.js"
   },
