@@ -165,6 +165,21 @@ export const unsupportedIntensifiers: readonly string[] = [
   "revolutionary"
 ];
 export const spelledOutAi = "artificial intelligence";
+
+// PR-137: an issue must never present one article as a trend. These phrases
+// state a general shift, or say a source proves something. With fewer than
+// trendMinimumArticles distinct articles shown, The Week and The Signal must
+// say what the article reports or argues instead. Warning only, and exported
+// so the generation prompt states the same phrases.
+export const trendMinimumArticles = 3;
+export const singleArticleTrendPhrases: readonly string[] = [
+  "increasingly",
+  "now operate",
+  "teams are moving",
+  "urgent shift",
+  "is becoming the norm",
+  "demonstrates that"
+];
 const futureLookingPattern = new RegExp(`\\b(${futureLookingWords.join("|")})\\b`, "i");
 
 const stopWords = new Set([
@@ -416,6 +431,18 @@ export function styleWarningsFor(value: string, titles: readonly string[] = []):
   return [...new Set(warnings)];
 }
 
+// How many different articles the issue shows: the Pick and the cards, by URL.
+export function shownArticleCount(digest: Digest): number {
+  return new Set([digest.editorsPick, ...digest.resources].flatMap((resource) => (resource ? [resource.url.trim().toLowerCase()] : []))).size;
+}
+
+export function singleArticleTrendWarnings(value: string, shown: number): string[] {
+  if (shown >= trendMinimumArticles) return [];
+  return singleArticleTrendPhrases
+    .filter((phrase) => new RegExp(`(?<![\\w-])${phrase.replace(/ /g, "\\s+")}(?![\\w-])`, "i").test(value))
+    .map((phrase) => `states a trend ("${phrase}") from ${shown} article${shown === 1 ? "" : "s"}`);
+}
+
 export function validateSectionContracts(digest: Digest, leadSignal: CandidateSignal | null): SectionContractsDebug {
   const hadContradictingEvidence = Boolean(leadSignal?.evidence.some((item) => item.stance === "contradicts"));
   const surfacedTension = supportingSignalsSurfaceTension(digest.supportingSignals);
@@ -592,6 +619,12 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
   const titles = [digest.editorsPick, ...digest.resources].flatMap((resource) => (resource ? [resource.title, resource.editorialTitle ?? ""] : []));
   for (const [sectionName, { evaluatedText }] of Object.entries(sectionContracts)) {
     sectionContractWarnings.push(...styleWarningsFor(evaluatedText, titles).map((warning) => `${sectionName} ${warning}.`));
+  }
+
+  // PR-137: a warning, never a violation and never a drop. The Week is trend_summary.
+  const shown = shownArticleCount(digest);
+  for (const [label, text] of [["theWeek", digest.trend_summary], ["theSignal", digest.theSignal]] as const) {
+    sectionContractWarnings.push(...singleArticleTrendWarnings(text ?? "", shown).map((warning) => `${label} ${warning}.`));
   }
 
   // PR-23, measurement only — see the comment on redundancyEnforcementLog.

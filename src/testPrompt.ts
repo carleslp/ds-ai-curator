@@ -5,6 +5,7 @@ import {
   bannedTerms,
   futureLookingWords,
   maxSignalSentences,
+  singleArticleTrendPhrases,
   spelledOutAi,
   unsupportedIntensifiers,
   validateSectionContracts
@@ -127,6 +128,11 @@ assert.equal(sentPrompt, buildPrompt(fixtures), "Gemini should receive the promp
 const rulesStart = sentPrompt.indexOf("Specificity rules");
 assert.ok(rulesStart >= 0, "Prompt should contain the specificity rules.");
 const rules = sentPrompt.slice(rulesStart, sentPrompt.indexOf("\nPrioritize:", rulesStart));
+
+// PR-137: the rule against one article as a trend, with the phrases the check warns about.
+for (const phrase of singleArticleTrendPhrases) assert.ok(rules.includes(`"${phrase}"`), `Prompt should list "${phrase}".`);
+assert.ok(rules.includes("One article is not a trend. When you return fewer than 3 distinct articles"), "Prompt should state the one-article rule.");
+assert.ok(rules.includes("Brad Frost describes"), "Prompt should show what to write instead.");
 
 for (const instruction of [
   "theSignal: anchor the claim in at least one specific, named thing from the resources you return",

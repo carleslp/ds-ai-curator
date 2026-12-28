@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
+import { singleArticleTrendPhrases, styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
 import { buildEditorialBrief } from "./editorialBrief.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
@@ -169,6 +169,40 @@ const styleLayered = applyEditorialWritingLayer(
 );
 assert.deepEqual(styleLayered.editorialWritingLayer.templatedSections, [], "Style slips must not template any section.");
 assert.equal(styleLayered.digest.theSignal, liveSignal);
+
+// PR-137: one article is not a trend. The live sentences of 2026-12-28 (the ends
+// are not on record) were published for an issue that showed one article.
+const liveWeek = "Mature enterprise design systems face an urgent shift toward strict AI guardrails as agents write more of the code.";
+const liveOneSource = "Brad Frost demonstrates that maintaining a 20-product ecosystem now takes machine-readable rules.";
+const trendDigest = (articles: number, overrides: Partial<Digest>): Digest => ({
+  ...contractCleanDigest,
+  editorsPick: resource({ title: "Pick", url: "https://example.com/pick" }),
+  resources: Array.from({ length: articles - 1 }, (_, index) => resource({ title: `Card ${index}`, url: `https://example.com/card-${index}` })),
+  ...overrides
+});
+const oneArticle = validateSectionContracts(trendDigest(1, { trend_summary: liveWeek, theSignal: liveOneSource }), null);
+assert.ok(oneArticle.sectionContractWarnings.includes('theWeek states a trend ("urgent shift") from 1 article.'));
+assert.ok(oneArticle.sectionContractWarnings.includes('theSignal states a trend ("demonstrates that") from 1 article.'));
+assert.deepEqual(oneArticle.sectionContractViolations, [], "A warning, not a violation.");
+const twoArticles = validateSectionContracts(trendDigest(2, { trend_summary: "Teams are moving to metadata.", theSignal: "Rules are increasingly written down." }), null);
+assert.deepEqual(
+  twoArticles.sectionContractWarnings.filter((warning) => /states a trend/.test(warning)),
+  ['theWeek states a trend ("teams are moving") from 2 articles.', 'theSignal states a trend ("increasingly") from 2 articles.']
+);
+// The same article twice is still one article.
+const twice = validateSectionContracts(trendDigest(1, { trend_summary: liveWeek, resources: [resource({ url: "https://example.com/pick" })] }), null);
+assert.ok(twice.sectionContractWarnings.includes('theWeek states a trend ("urgent shift") from 1 article.'));
+// Three distinct articles may state a trend; a report of one article may not be flagged.
+const three = validateSectionContracts(trendDigest(3, { trend_summary: liveWeek, theSignal: liveOneSource }), null);
+assert.deepEqual(three.sectionContractWarnings.filter((warning) => /states a trend/.test(warning)), []);
+const reported = validateSectionContracts(trendDigest(1, { trend_summary: "Brad Frost describes 18 months of work on 20 products.", theSignal: "Brad Frost argues that rules must be machine-readable." }), null);
+assert.deepEqual(reported.sectionContractWarnings.filter((warning) => /states a trend/.test(warning)), []);
+// Every phrase is caught, and none changes the text.
+for (const phrase of singleArticleTrendPhrases) {
+  const digest = trendDigest(1, { theSignal: `Brad Frost writes that this ${phrase} for teams.` });
+  assert.ok(validateSectionContracts(digest, null).sectionContractWarnings.includes(`theSignal states a trend ("${phrase}") from 1 article.`), phrase);
+  assert.equal(applyEditorialWritingLayer(digest, buildEditorialContexts({ leadSignal: null, editorsPick: digest.editorsPick, resources: digest.resources }), null).digest.theSignal, digest.theSignal, phrase);
+}
 
 // PR-134: "start with one high-use component and start with the workflow rule",
 // as published on 2026-12-28. The other takeaway is unchanged.

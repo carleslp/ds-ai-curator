@@ -4,7 +4,7 @@ import { foreignName, sameName, titleBelongsTo } from "./cardIdentity.js";
 import { signalNeeds } from "./carriedSections.js";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
-import { bannedTerms, futureLookingWords, maxSignalSentences, spelledOutAi, unsupportedIntensifiers } from "./editorialContracts.js";
+import { bannedTerms, futureLookingWords, maxSignalSentences, singleArticleTrendPhrases, spelledOutAi, trendMinimumArticles, unsupportedIntensifiers } from "./editorialContracts.js";
 import { hasEvidenceFormat } from "./editorialSelection.js";
 import type { Digest, WithheldField } from "./emailTemplate.js";
 import { aiEvidenceForText, designSystemEvidenceForText, maturityLevelForText } from "./filterCandidates.js";
@@ -265,6 +265,7 @@ Specificity rules (a section that could run unchanged in any other week has fail
 - When a title is long, contains a word or phrase from the publication checks, or contains a period, question mark or exclamation mark, do not quote it in these three sections. Use the source name or the name of the tool, paper or practice instead.
 - Claim only what the named resource supports. Do not make unqualified universal claims about all teams, every tool or any system; say who or what the claim holds for.
 - Do not use these words in any reader-facing field, except inside an exact title: ${unsupportedIntensifiers.map((word) => `"${word}"`).join(", ")}.
+- One article is not a trend. When you return fewer than ${trendMinimumArticles} distinct articles in "resources", trend_summary (The Week) and theSignal must say what that article reports or argues, in the author's name ("Brad Frost describes..."). This overrides "name the shift" for trend_summary. They must not state a trend or a shift, and must not use any of these phrases: ${singleArticleTrendPhrases.map((phrase) => `"${phrase}"`).join(", ")}. "demonstrates that" claims a source proves something, so it is also out for a single source.
 - Write "AI". Do not spell it out as "${spelledOutAi}", except inside an exact title.
 - Do not repeat a content word within a sentence.
 Titles and sources in the input. Cite only the ones you return in "resources"; nextWeekWatchlist may draw on any of them:
