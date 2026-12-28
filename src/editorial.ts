@@ -594,14 +594,7 @@ function buildTeamQuestions(context: ImpactContext, contractMode: boolean, narra
       ? `Where are we still operating as if ${lowercaseFirst(withoutTerminalPunctuation(narrative.oldAssumption))}?`
       : `What would need to change in ${surfaces} for this signal to become usable in our workflow?`,
     "What documentation or Azure DevOps metadata would our internal Design System Agent need before it could act safely?",
-    // narrative.implicationForDesignSystemTeams (narrativeExtraction.ts) is one
-    // of 2 fixed literal sentences, longest 171 chars — 120 clipped it with an
-    // ellipsis (see PR-19). 190 covers the fixed-string case with margin;
-    // context.costOfInaction is selection-layer text this PR does not touch.
-    `Which governance, accessibility, or Internal QA Agent check would reduce this cost of inaction: ${truncateText(
-      narrative?.implicationForDesignSystemTeams || context.costOfInaction,
-      190
-    ).replace(/[.]+$/, "")}?`
+    "Which governance or accessibility check should run before an AI-assisted change ships?"
       ]
     : [
         "What would need to change in Figma, Storybook, React, or React Native for this signal to become usable in our workflow?",

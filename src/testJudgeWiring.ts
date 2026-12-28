@@ -156,6 +156,12 @@ assert.equal(
   withoutBodies.result.digest.teamDiscussionQuestions[0],
   "Where are we still operating as if Design Systems primarily publish guidance that humans interpret during design and implementation?"
 );
+// PR-113: a question is one question, with no claim glued on after a colon.
+assert.equal(
+  withoutBodies.result.digest.teamDiscussionQuestions[2],
+  "Which governance or accessibility check should run before an AI-assisted change ships?"
+);
+assert.ok(withoutBodies.result.digest.teamDiscussionQuestions.every((question) => !question.includes(":")));
 assert.ok(!/\bdesign Systems?\b|\baI\b/.test(withoutBodies.html));
 for (const [sentence, expected] of [
   ["AI-assisted component work can be reviewed.", "AI-assisted component work can be reviewed."],
