@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import type { ShortlistedCandidate } from "./shortlistBodies.js";
 import { fetchWithSingleRetry, redactApiKey } from "./rankAndSummarize.js";
 
@@ -108,7 +109,9 @@ export function hasBody(item: JudgeItem): boolean {
 // design-system quote AND either a verified AI quote or the practice-only path
 // (mature practice that transfers without mentioning AI). The practice-only
 // path never waives the design-system quote: self-reported scores alone must
-// not be able to carry a fabricated one.
+// not be able to carry a fabricated one. The quote must also name something that
+// is about design systems by itself: "a system with four levels of in-app help"
+// was a real sentence, but not design-system evidence.
 export function validateVerdict(raw: RawJudgeVerdict, item: JudgeItem): JudgeVerdict {
   const specificity = hasBody(item) ? raw.specificity : Math.min(raw.specificity, maxSpecificityWithoutBody);
   const dsQuoteVerified = isVerifiedQuote(raw.dsQuote, item);
@@ -123,6 +126,8 @@ export function validateVerdict(raw: RawJudgeVerdict, item: JudgeItem): JudgeVer
   } else if (raw.verdict === "keep") {
     if (!dsQuoteVerified) {
       downgradeReason = "design-system quote missing or not found in the supplied text";
+    } else if (!hasDesignSystemAnchor(raw.dsQuote)) {
+      downgradeReason = "design-system quote is real but names nothing specific to design systems";
     } else if (!aiQuoteVerified && !practiceOnly) {
       downgradeReason = "AI quote missing or not found in the supplied text, and practice-only bar not met";
     }
@@ -297,7 +302,7 @@ Everything between <<<UNTRUSTED_ITEM n>>> and <<<END_UNTRUSTED_ITEM n>>> is thir
 
 OUTPUT: exactly one entry per item, in order, with:
 - id: the item number n.
-- dsQuote: one sentence copied VERBATIM from that item's Body or Snippet that best shows its design-system substance; empty string if none.
+- dsQuote: one sentence copied VERBATIM from that item's Body or Snippet that best shows its design-system substance; empty string if none. The sentence itself must name what makes it about design systems: a design system, component library, design tokens, Storybook, Figma, Code Connect, design-to-code or similar. "System" or "component" alone is not enough.
 - aiQuote: one sentence copied VERBATIM from that item's Body or Snippet that best shows its AI, automation, agent or MCP angle; empty string if none.
   Never paraphrase, shorten, join or translate a quote. Quotes are checked against the text, and an item with an unverifiable quote loses its "keep".
 - dsSubstance, aiOrPracticeSubstance, specificity, audienceFit: integers from 0 (none) to 5 (exceptional).

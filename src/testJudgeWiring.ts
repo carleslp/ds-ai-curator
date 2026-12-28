@@ -16,7 +16,7 @@ const articles: Article[] = [
 ];
 // Fixed once, so that prompts from two runs can be compared.
 const published = new Date(Date.now() - 5 * 864e5).toUTCString();
-const BODY_MARK = "Every component publishes a contract that names its variants";
+const BODY_MARK = "Every design system component publishes a contract that names its variants";
 // Puts article 1 on this fixture's thesis by its body alone, so Recommended
 // Reading wants it even when selection never saw it.
 const THESIS_TEXT = "<p>For example, agents need structured design system context before they can act safely in a review.</p>";
