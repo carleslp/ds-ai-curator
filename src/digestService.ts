@@ -44,6 +44,7 @@ import {
   type EditorialRoleDebug
 } from "./editorialRoles.js";
 import { selectEditorialThesis } from "./editorialThesis.js";
+import { guardEmptySelection } from "./emptySelectionGuard.js";
 import type { Digest, Resource } from "./emailTemplate.js";
 import {
   aiEvidenceForText,
@@ -1264,6 +1265,20 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
     } else {
       selectionResult = selectEditorialCandidates(candidatePool, articleEvidence);
     }
+    const guarded = guardEmptySelection(selectionResult, candidatePool, judge.verdicts, judgeMode === "enforce");
+    selectionResult = guarded.selection;
+    if (guarded.debug) {
+      const { verifiedKeeps, pickUrl, applied } = guarded.debug;
+      judge = { ...judge, emptySelection: guarded.debug };
+      console.error(
+        `[selection] EMPTY, but the relevance judge kept ${verifiedKeeps.length} item(s): ${verifiedKeeps.map(({ title }) => title).join("; ")}. ` +
+          (applied
+            ? `Continuing with ${pickUrl} as the only item.`
+            : pickUrl
+              ? `${pickUrl} would be used with RELEVANCE_JUDGE=enforce.`
+              : "None passes the mission and publication checks, so the issue stays empty.")
+      );
+    }
     rejectedCandidates = selectionResult.rejectedDecisions;
     editorialRoles = assignEditorialRoles({
       candidates: recentCandidatePool,
@@ -1379,6 +1394,11 @@ export async function getDailyDigest(): Promise<DailyDigestResult> {
         .map(({ title, url }) => ({ title, url }));
       if (omittedByModel.length > 0) {
         console.warn(`Left out by the model, not re-added: ${omittedByModel.map(({ title }) => title).join("; ")}`);
+      }
+      // Without article evidence these items would have ended in the empty issue
+      // and its 503. If the model publishes none of them, that still holds.
+      if (ranked.digest.resources.length === 0 && selectionResult.selectedDecisions.some(({ articleEvidence }) => articleEvidence)) {
+        throw new Error("The ranking model published none of the selected items.");
       }
       const editorialAssembly = applyRepresentativeRenderingAssembly(
         applyWorkflowImpactEditorsPick(withEditorialSections(ranked.digest), selectionResult),

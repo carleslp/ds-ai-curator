@@ -49,5 +49,6 @@ A redeploy is needed for a changed value to take effect.
 - `judge.verdicts`: one entry per item, with scores, quotes and a reason.
 - `judge.removedUrls`: what enforce mode removed.
 - `editorialSelection[].articleEvidence`: `true` when a judge verdict replaced the teaser checks for that item.
+- `judge.emptySelection`: present only when selection returned nothing although the judge had kept something. It lists those items, the one that can go out as the only item, and why the others cannot. In shadow mode it only reports.
 - `bodyFetch`: how many article bodies were read, refused or out of time, with a reason for each miss.
 - `omittedByModel`: items the ranking model left out. They stay out of the issue.

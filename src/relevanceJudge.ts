@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { EmptySelectionDebug } from "./emptySelectionGuard.js";
 import { hasDesignSystemAnchor } from "./designSystemAnchors.js";
 import type { ShortlistedCandidate } from "./shortlistBodies.js";
 import { fetchWithSingleRetry, redactApiKey } from "./rankAndSummarize.js";
@@ -208,6 +209,7 @@ export type JudgeDebug = {
   removedUrls: string[];
   verdicts: JudgeVerdict[];
   telemetry: JudgeTelemetry | null;
+  emptySelection?: EmptySelectionDebug;
 };
 
 // Some feeds publish the whole post. Text this long is more than the 280-character

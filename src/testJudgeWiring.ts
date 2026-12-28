@@ -75,13 +75,15 @@ function rankReply(prompt: string): string {
   });
 }
 
+let dsQuote = `${BODY_MARK}, and an agent reads that contract over MCP`;
+let aiQuote = "an agent reads that contract over MCP before it writes any React code";
 function judgeReply(prompt: string): string {
   const blocks = [...prompt.matchAll(/^<<<UNTRUSTED_ITEM (\d+)>>>\nTitle: (.*)$/gm)];
   return JSON.stringify(
     blocks.map(([, id, title]) => ({
       id: Number(id),
-      dsQuote: `${BODY_MARK}, and an agent reads that contract over MCP`,
-      aiQuote: "an agent reads that contract over MCP before it writes any React code",
+      dsQuote,
+      aiQuote,
       dsSubstance: 4,
       aiOrPracticeSubstance: 4,
       specificity: 4,
@@ -385,6 +387,49 @@ for (const engine of ["true", "false"]) {
     assert.ok(!read.html.toLowerCase().includes(internal.toLowerCase()), `reader copy must not contain "${internal}"`);
   }
 }
+
+// --- Empty selection (PR-104) ---
+
+// The model publishes nothing: an empty issue is never sent as a success.
+omittedTitles = [drift.title, layers.title];
+const unpublished = await run();
+assert.equal(unpublished.result.synthesisMode, "candidateFallback");
+assert.equal(dailyDigestStatusCode(unpublished.result, false), 503);
+omittedTitles = [];
+
+// The judge kept a teaser, without reading the article: reported in shadow,
+// used in enforce, as the Editor's Pick and nothing else.
+const TEASER = `${BODY_MARK}, and an agent reads that contract over MCP before it writes any React code.`;
+const teaserOnly = { ...drift, title: "What agents read before they write UI", url: "https://www.designsystemscollective.com/teaser-3", description: TEASER.replace("MCP", "our") };
+const practiceOnly = { ...drift, title: "How we retired forty design system components", url: "https://www.designsystemscollective.com/practice-4", description: "" };
+aiQuote = "an agent reads that contract over our";
+dsQuote = BODY_MARK;
+pageResponse = () => new Response("", { status: 404 });
+feedArticles = [teaserOnly];
+for (const engine of ["true", "false"]) {
+  setMode("shadow");
+  const reported = await run(engine);
+  assert.equal(dailyDigestStatusCode(reported.result, false), 503);
+  assert.equal(reported.debug.judge.emptySelection?.pickUrl, teaserOnly.url);
+  assert.equal(reported.debug.judge.emptySelection?.applied, false);
+  assert.ok(logged.some((line) => line.includes("[selection] EMPTY, but the relevance judge kept 1 item(s)")));
+
+  setMode("enforce");
+  const guarded = await run(engine);
+  assert.equal(guarded.result.mode, "liveGemini");
+  assert.equal(guarded.debug.judge.emptySelection?.applied, true);
+  assert.equal(guarded.result.digest.editorsPick?.url, teaserOnly.url);
+  assert.deepEqual(guarded.result.digest.resources, []);
+}
+
+// A keep without AI cannot be published, so the issue stays empty and says why.
+pageResponse = htmlPage;
+feedArticles = [practiceOnly];
+const refused = await run("true");
+assert.equal(refused.result.mode, "candidateFallbackEmptySelection");
+assert.equal(dailyDigestStatusCode(refused.result, false), 503);
+assert.equal(refused.debug.judge.emptySelection?.pickUrl, null);
+assert.match(refused.debug.judge.emptySelection?.refusals[0].reason ?? "", /no AI evidence/);
 feedArticles = articles;
 
 process.stdout.write("Judge wiring test passed.\n");
