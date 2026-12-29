@@ -24,6 +24,7 @@ import {
   type EditorialBrief
 } from "./editorialBrief.js";
 import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections, prepareTheWeek, type CarriedSections } from "./carriedSections.js";
+import { dropSignalRepeatingWeek } from "./weekSignalOverlap.js";
 import { keepSignalToPick, keepWeekToPick, type IssueArticle, type PickAnchorDebug } from "./pickAnchor.js";
 import { validateSectionContracts, type SectionContractsDebug } from "./editorialContracts.js";
 import {
@@ -985,7 +986,10 @@ function applyRepresentativeRenderingAssembly(
       displayed.length
     );
   const articles = issueArticles(editorsPick, selectionResult, digest.resources);
-  const carried = traceable && articles ? keepSignalToPick(traceable, articles.pick, articles.others) : traceable;
+  const onPick = traceable && articles ? keepSignalToPick(traceable, articles.pick, articles.others) : traceable;
+  // The Week came first and keepWeekToPick() only shortens it, so this is the
+  // widest text The Signal can repeat (PR-170).
+  const carried = onPick && dropSignalRepeatingWeek(onPick, digest.trend_summary);
 
   const contexts = buildEditorialContexts({
     leadSignal,
@@ -1675,11 +1679,11 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
       const offPick = (anchor?: PickAnchorDebug) =>
         anchor && !anchor.anchored ? [`is about ${anchor.otherArticles.map((title) => `"${title}"`).join(", ")}, not the Editor's Pick "${anchor.pick}"`] : [];
       const carriedDebug = Object.entries(editorialAssembly.editorialWritingLayer.carriedSections ?? {});
-      for (const [section, { status, originalCheck, removed, untraceable = [], tooFewArticles, pickAnchor }] of carriedDebug) {
+      for (const [section, { status, originalCheck, removed, untraceable = [], tooFewArticles, pickAnchor, repeatsTheWeek }] of carriedDebug) {
         if (status === "carried") continue;
         const failedChecks = originalCheck.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
         console.warn(
-          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...originalCheck.foreignWords.map((word) => `"${word}" is not English`), ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : []), ...offPick(pickAnchor)].join("; ")}. ` +
+          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...originalCheck.foreignWords.map((word) => `"${word}" is not English`), ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : []), ...offPick(pickAnchor), ...(repeatsTheWeek?.repeats ? [`repeats The Week (${repeatsTheWeek.sharedRunWords} shared words in a row, similarity ${repeatsTheWeek.similarity})`] : [])].join("; ")}. ` +
             `Removed: ${JSON.stringify(removed)}`
         );
       }
@@ -1692,7 +1696,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
       ];
       const omittedReason =
         omittedSections.length > 0
-          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, was not about the Editor's Pick, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections and theWeek.`
+          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, was not about the Editor's Pick, repeated The Week, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections and theWeek.`
           : "";
       // PR-163: an optional section left out on purpose does not make the issue
       // unsendable after a failover. Anything else that set `degraded` does.

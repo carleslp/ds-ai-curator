@@ -3,6 +3,7 @@ import type { Digest } from "./emailTemplate.js";
 import { foreignWordsIn } from "./englishText.js";
 import { curatedSources } from "./sources.js";
 import type { PickAnchorDebug } from "./pickAnchor.js";
+import type { WeekRepeatDebug } from "./weekSignalOverlap.js";
 import { cleanText } from "./textUtils.js";
 
 // The model-written sections that go to the reader on a live run (PR-41).
@@ -22,6 +23,8 @@ export type CarriedSectionDebug = {
   untraceable?: { text: string; cites: string }[];
   // The Signal only, when the issue has an Editor's Pick (PR-166).
   pickAnchor?: PickAnchorDebug;
+  // The Signal only, when The Week is known (PR-170): what it shares with The Week.
+  repeatsTheWeek?: WeekRepeatDebug;
   // Supporting Signals only: set when the issue shows too few articles for them.
   tooFewArticles?: { shown: number; needed: number };
   // The Watchlist only: items that guess what a publisher will publish next, with

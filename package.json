@@ -18,6 +18,7 @@
     "test:degraded": "npm run build && node dist/src/testDegradedGate.js",
     "test:carried": "npm run build && node dist/src/testCarriedSections.js",
     "test:pick": "npm run build && node dist/src/testEditorsPickDedupe.js",
+    "test:overlap": "npm run build && node dist/src/testWeekSignalOverlap.js",
     "test:bench": "npm run build && node dist/src/testRelevanceBenchmark.js",
     "test:gates": "npm run build && node dist/src/testRelevanceGates.js",
     "test:gates": "npm run build && node dist/src/testTermMatch.js && node dist/src/testRelevanceGates.js",

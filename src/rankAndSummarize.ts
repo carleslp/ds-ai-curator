@@ -287,6 +287,7 @@ function specificityGuidance(candidates: CandidateResource[], pickUrl?: string):
   const names = candidates.map(({ title, source }) => `  - ${JSON.stringify(title)} (${source})`).join("\n");
   return `
 Specificity rules (a section that could run unchanged in any other week has failed):${pickRule}
+- trend_summary: what happened across the sources. theSignal: the one implication for a mature design system team. Never copy a sentence or eight words in a row from one into the other.
 - theSignal: anchor the claim in at least one specific, named thing from the resources you return in "resources": a named tool, release, paper or practice. Refer to it by its title or source as given in the input. Lead with the claim, then let the named thing carry it; do not recap the article.
 - supportingSignals: each item must be traceable to one resource you return in "resources", and must say which one by title or source. Use a different resource for each item. When you return fewer than three, items that share a resource must each make a different claim and quote, after a verb such as "says", the few words of its title, snippet or sourceExcerpts that support it. Never write the same claim again in other words.
 - Do not name the same article title more than twice across trend_summary, theSignal and supportingSignals.
