@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { DailyDigestResult } from "./digestService.js";
 import { renderEmail } from "./emailTemplate.js";
 import { loadLiveRejections } from "./liveRejections.js";
+import { checkPickAnchor } from "./pickAnchor.js";
 import { resetJudgePacing, toJudgeItem } from "./relevanceJudge.js";
 import { curatedSources } from "./sources.js";
 import type { CandidateResource } from "./collectCandidates.js";
@@ -92,7 +93,7 @@ const notesFor = (title: string) => ({
   whyRead: `It follows one team through the choices behind "${title.split(" ").slice(0, 3).join(" ")}" and says what each one cost.`,
   readerGain: "You can decide which review question to ask before a new variant is added."
 });
-let theWeek = "Brad Frost describes one system behind twenty sites.";
+let theWeek = "Sidebar links to a post on renamed tokens that survive in code.";
 let theSignal = "Component contracts now decide whether agents reuse a system.";
 type Ranked = { title: string; source: string; url: string };
 let ranked: Ranked[] = [];
@@ -250,7 +251,7 @@ rejected = [];
 const english = { theSignal, theWeek };
 theSignal =
   "Brad Frost reports that veinte websites operate entirely on his custom design system via automated code conversion skills that keep generative output tied to core system tokens.";
-theWeek = "Brad Frost describes one system behind twenty sites. It took veinte months.";
+theWeek = `${english.theWeek} It took veinte months.`;
 const mixedLanguage = await run();
 assert.ok(!mixedLanguage.html.includes("veinte"), "was published on 2026-12-28");
 assert.equal(mixedLanguage.result.digest.theSignal, "", "omitted, not replaced with a template");
@@ -262,5 +263,49 @@ assert.equal(mixedLanguage.result.editorialWritingLayer.theWeek?.status, "repair
 assert.deepEqual(mixedLanguage.result.editorialWritingLayer.carriedSections?.theSignal.originalCheck.foreignWords, ["veinte"]);
 assert.equal(issue.result.editorialWritingLayer.theWeek?.status, "carried");
 assert.equal(issue.result.degraded, false);
+
+
+// --- The Week and The Signal are about the Editor's Pick (PR-166) ---
+
+// The live issue of 2026-12-29: both were about Brad Frost's article, and the
+// Pick was another one. Here the Pick is the Sidebar article.
+assert.equal(issue.result.digest.editorsPick?.title, drift.title);
+theWeek = "Brad Frost runs twenty sites on one system. His video compares vibe-coded UI with UI built from components.";
+theSignal = "Brad Frost demonstrates that strict feedback loops keep generated code compliant.";
+const otherArticle = await run();
+assert.equal(otherArticle.result.digest.editorsPick?.title, drift.title);
+assert.equal(otherArticle.result.digest.trend_summary, "");
+assert.equal(otherArticle.result.digest.theSignal, "", "omitted, not replaced with a template");
+assert.ok(!otherArticle.html.includes(theSignal) && !otherArticle.html.includes("runs twenty sites"));
+assert.ok(otherArticle.html.includes(frost.url), "its card stays");
+const offPick = { pick: drift.title, otherArticles: [frost.title], anchored: false };
+const { theWeek: weekDebug, carriedSections } = otherArticle.result.editorialWritingLayer;
+assert.deepEqual([weekDebug?.status, weekDebug?.pickAnchor], ["omitted", offPick]);
+assert.deepEqual([carriedSections?.theSignal.status, carriedSections?.theSignal.pickAnchor], ["omitted", offPick]);
+assert.deepEqual(carriedSections?.theSignal.removed, [theSignal]);
+assert.match(otherArticle.result.degradedReason, /not about the Editor's Pick.*: theWeek, theSignal\./);
+assert.deepEqual(otherArticle.result.fallbackSectionsApplied, issue.result.fallbackSectionsApplied);
+
+// Naming the Pick and another article is fine.
+theWeek = "Sidebar links to a post on renamed tokens, while Brad Frost runs twenty sites on one system.";
+theSignal = "How to prevent drift in your Design System argues that agents need written decisions. Brad Frost shows the loop that keeps them current.";
+const bothNamed = await run();
+assert.deepEqual([bothNamed.result.digest.trend_summary, bothNamed.result.digest.theSignal], [theWeek, theSignal]);
+assert.equal(bothNamed.result.degraded, false);
+// Text that names another article only later is cut there.
+theWeek = "Agents guess when nobody wrote the decision down. Brad Frost runs twenty sites on one system.";
+const cut = await run();
+assert.equal(cut.result.digest.trend_summary, "Agents guess when nobody wrote the decision down.");
+assert.equal(cut.result.editorialWritingLayer.theWeek?.status, "repaired");
+({ theSignal, theWeek } = english);
+
+// The live pair. Naming is not the only way to be about the Pick: words that only the Pick uses also count, and
+// words that every article uses do not.
+const asCandidate = (article: Article) =>
+  ({ title: article.title, source: article.source, url: article.url, snippet: article.paragraphs.join(" "), cleanSummary: "", rawText: "" }) as unknown as CandidateResource;
+const anchoredIn = (text: string) => checkPickAnchor(text, asCandidate(reaching), [asCandidate(frost), asCandidate(drift)]).anchored;
+assert.equal(anchoredIn("A journal of product decisions feeds the agent, and Brad Frost agrees."), true);
+assert.equal(anchoredIn("Brad Frost links the design system to every component an agent writes."), false);
+assert.equal(anchoredIn("Component contracts decide whether agents reuse a system."), true, "names no article");
 
 report("Feed articles test passed.");

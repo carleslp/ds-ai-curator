@@ -24,6 +24,7 @@ import {
   type EditorialBrief
 } from "./editorialBrief.js";
 import { dropUntraceableSignals, omitSignalsWithoutSupport, prepareCarriedSections, prepareTheWeek, type CarriedSections } from "./carriedSections.js";
+import { keepSignalToPick, keepWeekToPick, type IssueArticle, type PickAnchorDebug } from "./pickAnchor.js";
 import { validateSectionContracts, type SectionContractsDebug } from "./editorialContracts.js";
 import {
   applyEditorialWritingLayer,
@@ -829,6 +830,37 @@ function qualifiesAsEditorsPick(
   return true;
 }
 
+// The article that applyRepresentativeRenderingAssembly() will feature if the
+// model publishes it, so that the prompt can name it (PR-166). The assembly has
+// the last word: it sees the model's text, and an article can be left out.
+function plannedEditorsPickUrl(
+  selectionResult: EditorialSelectionResult,
+  leadEvidence: SignalEvidence | null,
+  otherEvidence: SignalEvidence[],
+  editorialRoles: EditorialRoleDebug
+): string | undefined {
+  if (!leadEvidence) return selectionResult.editorsPickCandidate?.url;
+  const decisionMap = decisionsByUrl(selectionResult.selectedDecisions);
+  return [leadEvidence, ...otherEvidence]
+    .map(({ resourceRef }) => selectionResult.selectedCandidates.find(({ url }) => normalizeUrl(url) === normalizeUrl(resourceRef.url)))
+    .find((candidate) => candidate && qualifiesAsEditorsPick(candidateToResource(candidate), decisionMap, editorialRoles))?.url;
+}
+
+// The Pick and the other articles the model was given, with what their cards say.
+function issueArticles(
+  editorsPick: Resource | null,
+  selectionResult: EditorialSelectionResult,
+  cards: readonly Resource[]
+): { pick: IssueArticle; others: IssueArticle[] } | null {
+  if (!editorsPick) return null;
+  const articles = selectionResult.selectedCandidates.map((candidate) => ({
+    ...candidate,
+    claim: cards.find(({ url }) => normalizeUrl(url) === normalizeUrl(candidate.url))?.summary
+  }));
+  const pick = articles.find(({ url }) => normalizeUrl(url) === normalizeUrl(editorsPick.url));
+  return pick ? { pick, others: articles.filter((article) => article !== pick) } : null;
+}
+
 function applyRepresentativeRenderingAssembly(
   digest: Digest,
   selectionResult: EditorialSelectionResult,
@@ -942,7 +974,7 @@ function applyRepresentativeRenderingAssembly(
   const recommendation =
     learningRecommendation && dedupeLearningRecommendation(learningRecommendation, editorsPick, supportingResources).recommendedReading;
   const displayed = [...(editorsPick ? [editorsPick] : []), ...supportingResources, ...(recommendation ? [recommendation] : [])];
-  const carried =
+  const traceable =
     carriedAsWritten &&
     omitSignalsWithoutSupport(
       dropUntraceableSignals(
@@ -952,6 +984,8 @@ function applyRepresentativeRenderingAssembly(
       ),
       displayed.length
     );
+  const articles = issueArticles(editorsPick, selectionResult, digest.resources);
+  const carried = traceable && articles ? keepSignalToPick(traceable, articles.pick, articles.others) : traceable;
 
   const contexts = buildEditorialContexts({
     leadSignal,
@@ -1038,7 +1072,7 @@ function classifyTopicsFromResource(resource: Resource): Pick<TopicClassificatio
   });
 }
 
-async function rankWithAvailableProvider(filteredCandidates: CandidateResource[], articleRead: ReadonlySet<string>): Promise<{
+async function rankWithAvailableProvider(filteredCandidates: CandidateResource[], articleRead: ReadonlySet<string>, pickUrl?: string): Promise<{
   digest: Digest;
   provider: ProviderName;
   providerAttempts: ProviderAttempt[];
@@ -1071,7 +1105,7 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   if (hasOpenAI) {
     try {
       console.log("LLM ranking provider: OpenAI.");
-      const result = await rankAndSummarizeWithOpenAI(filteredCandidates, articleRead);
+      const result = await rankAndSummarizeWithOpenAI(filteredCandidates, articleRead, pickUrl);
       providerAttempts.push({ provider: "openAI", status: "success" });
       return {
         digest: result.digest,
@@ -1097,7 +1131,7 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
   if (hasGemini) {
     try {
       console.log("LLM ranking provider: Gemini.");
-      const result = await rankAndSummarizeWithGemini(filteredCandidates, articleRead);
+      const result = await rankAndSummarizeWithGemini(filteredCandidates, articleRead, pickUrl);
       providerAttempts.push({ provider: "gemini", status: "success" });
       return {
         digest: result.digest,
@@ -1127,7 +1161,8 @@ async function rankWithAvailableProvider(filteredCandidates: CandidateResource[]
         filteredCandidates,
         articleRead,
         (error) => providerAttempts.push({ provider: "groq", status: "failed", error }),
-        (note) => groqNotes.push(note)
+        (note) => groqNotes.push(note),
+        pickUrl
       );
       providerAttempts.push({
         provider: "groq",
@@ -1512,15 +1547,19 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         const sourceExcerpts = articleEvidence.has(candidate.url) ? verifiedExcerpts(judge.verdicts, candidate.url) : [];
         return sourceExcerpts.length > 0 ? { ...candidate, sourceExcerpts } : candidate;
       });
-      const ranked = await rankWithAvailableProvider(rankingInput, articleEvidence);
+      const ranked = await rankWithAvailableProvider(
+        rankingInput,
+        articleEvidence,
+        plannedEditorsPickUrl(selectionResult, representativeLeadEvidence, [...representativeSupportingEvidence, ...otherStoryEvidence], editorialRoles)
+      );
       providerAttempts = ranked.providerAttempts;
       providerFailures = ranked.providerFailures;
       providerUsed = ranked.provider;
       synthesisMode = ranked.synthesisMode;
       resourceRepairs = ranked.resourceRepairs;
       resourceDrops = ranked.resourceDrops;
-      const theWeek = prepareTheWeek(ranked.digest);
-      const rankedDigest = { ...ranked.digest, trend_summary: theWeek.text };
+      const englishWeek = prepareTheWeek(ranked.digest);
+      const rankedDigest = { ...ranked.digest, trend_summary: englishWeek.text };
       const answeredUrls = new Set(
         [...ranked.digest.resources, ...resourceDrops].map(({ url }) => (url ? normalizeUrl(url) : ""))
       );
@@ -1550,8 +1589,13 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
         ranked.provider === "gemini" ? prepareCarriedSections(ranked.digest) : undefined,
         learningRecommendation
       );
+      const articles = issueArticles(editorialAssembly.digest.editorsPick, selectionResult, ranked.digest.resources);
+      const theWeek = articles ? keepWeekToPick(englishWeek, articles.pick, articles.others) : englishWeek;
       learningRecommendation = dedupeLearningRecommendation(learningRecommendation, editorialAssembly.digest.editorsPick, editorialAssembly.digest.resources);
-      const editorialDigest = applyLearningRecommendation(applyLeadSignal(editorialAssembly.digest, leadSignal), learningRecommendation);
+      const editorialDigest = applyLearningRecommendation(
+        applyLeadSignal({ ...editorialAssembly.digest, trend_summary: theWeek.text }, leadSignal),
+        learningRecommendation
+      );
       console.log(`Step 7: LLM ranking/summarization completed (${editorialDigest.resources.length} selected).`);
 
       if (persist) {
@@ -1628,17 +1672,19 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
 
       // A model-written section with nothing publishable left is missing from
       // the issue (PR-41). That is not a clean run either.
+      const offPick = (anchor?: PickAnchorDebug) =>
+        anchor && !anchor.anchored ? [`is about ${anchor.otherArticles.map((title) => `"${title}"`).join(", ")}, not the Editor's Pick "${anchor.pick}"`] : [];
       const carriedDebug = Object.entries(editorialAssembly.editorialWritingLayer.carriedSections ?? {});
-      for (const [section, { status, originalCheck, removed, untraceable = [], tooFewArticles }] of carriedDebug) {
+      for (const [section, { status, originalCheck, removed, untraceable = [], tooFewArticles, pickAnchor }] of carriedDebug) {
         if (status === "carried") continue;
         const failedChecks = originalCheck.ownershipChecks.filter((check) => !check.pass).map((check) => check.label);
         console.warn(
-          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...originalCheck.foreignWords.map((word) => `"${word}" is not English`), ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : [])].join("; ")}. ` +
+          `Carried section '${section}' ${status}: ${[...originalCheck.offendingTerms, ...originalCheck.foreignWords.map((word) => `"${word}" is not English`), ...failedChecks, ...untraceable.map(({ cites }) => `cites "${cites}", which the issue does not show`), ...(tooFewArticles ? [`the issue shows ${tooFewArticles.shown} article(s), ${tooFewArticles.needed} needed`] : []), ...offPick(pickAnchor)].join("; ")}. ` +
             `Removed: ${JSON.stringify(removed)}`
         );
       }
       if (theWeek.debug.status !== "carried") {
-        console.warn(`The Week ${theWeek.debug.status}: not English (${theWeek.debug.foreignWords.join(", ")}). Removed: ${JSON.stringify(theWeek.debug.removed)}`);
+        console.warn(`The Week ${theWeek.debug.status}: ${[...theWeek.debug.foreignWords.map((word) => `"${word}" is not English`), ...offPick(theWeek.debug.pickAnchor)].join("; ")}. Removed: ${JSON.stringify(theWeek.debug.removed)}`);
       }
       const omittedSections = [
         ...(theWeek.debug.status === "omitted" ? ["theWeek"] : []),
@@ -1646,7 +1692,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
       ];
       const omittedReason =
         omittedSections.length > 0
-          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections and theWeek.`
+          ? `Section(s) omitted because the model's text failed the section contracts, cited articles the issue does not show, was not about the Editor's Pick, or had too few articles behind it: ${omittedSections.join(", ")}. See editorialWritingLayer.carriedSections and theWeek.`
           : "";
       // PR-163: an optional section left out on purpose does not make the issue
       // unsendable after a failover. Anything else that set `degraded` does.

@@ -155,6 +155,18 @@ const many = Array.from({ length: 40 }, (_, index) => withExcerpts(index + 1));
   assert.ok(logged().some((line) => line.includes(`passed ${seen.length} of 40`)));
 }
 
+// PR-166: the article the issue features is not the one that leaves.
+{
+  resetGroqLimiter();
+  sent = [];
+  await rankAndSummarizeWithGroq(many, undefined, undefined, undefined, many[30].url);
+  const seen = candidatesIn(sent[0].prompt);
+  assert.ok(seen.length < 40 && sentEstimate(sent[0]) <= BUDGET);
+  assert.equal(seen[0].title, many[0].title);
+  assert.equal(seen.at(-1)?.title, many[30].title);
+  assert.ok(sent[0].prompt.includes(`This issue features ${JSON.stringify(many[30].title)}`));
+}
+
 // PR-147: a lead that cannot fit the budget even alone. Up to 1.25 x GROQ_TPM it
 // is still sent, with a note (Groq decides; a real 413 is an ordinary recorded
 // failure); beyond that it is refused before sending, with the existing error.
@@ -202,6 +214,9 @@ const many = Array.from({ length: 40 }, (_, index) => withExcerpts(index + 1));
   assert.equal(groqRankingMargin(), 500, "a bad value falls back");
   delete process.env.GROQ_RANKING_MARGIN;
   const six2 = [1, 2, 3, 4, 5, 6].map(lean);
+  // With the rule about the featured article, as in production (PR-166).
+  await rankAndSummarizeWithGroq(six2, undefined, undefined, undefined, six2[0].url);
+  assert.ok(candidatesIn(sent.at(-1)!.prompt).length >= 3);
   const { notes } = await groq(six2);
   const seen = candidatesIn(sent[0].prompt);
   const fixed = sentEstimate(sent[0]) - estimate(JSON.stringify(seen, null, 2).length);

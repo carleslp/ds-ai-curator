@@ -50,6 +50,30 @@ function namesOf(candidate: CandidateResource, text: string): string[] {
   ];
 }
 
+// A title of one or two words is too likely to be plain language.
+function mentionsTitle(text: string, title: string): boolean {
+  const name = withoutSuffix(title);
+  return words(name).split(" ").length >= 3 && mentions(text, name);
+}
+
+// Whether `text` names `article` by its title, and not only inside the title of
+// `other`.
+export function namesArticle(text: string, article: CandidateResource, other?: CandidateResource): boolean {
+  return mentionsTitle(text, article.title) && !(other && mentions(other.title, withoutSuffix(article.title)));
+}
+
+// Wider than namesOf(): here a false "yes" keeps the text, so a source name
+// written as published counts. A one-word vendor ("Figma") is still a product.
+export function namesPick(text: string, pick: CandidateResource): boolean {
+  const isVendor = (curatedSources.find(({ name }) => name === pick.source)?.category ?? "Official") === "Official";
+  const source = cleanText(pick.source);
+  return (
+    mentionsTitle(text, pick.title) ||
+    namesOf(pick, text).length > 0 ||
+    ((source.includes(" ") || !isVendor) && ` ${cleanText(text).replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${source.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `))
+  );
+}
+
 // The publisher or author of another article that `text` names, although nothing
 // the model was given about this article does.
 export function foreignName(text: string, own: CandidateResource, others: readonly CandidateResource[]): string | undefined {

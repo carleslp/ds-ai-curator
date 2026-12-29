@@ -2,6 +2,7 @@ import { guessedPublisher, splitSentences, maxSignalSentences, printedNames, val
 import type { Digest } from "./emailTemplate.js";
 import { foreignWordsIn } from "./englishText.js";
 import { curatedSources } from "./sources.js";
+import type { PickAnchorDebug } from "./pickAnchor.js";
 import { cleanText } from "./textUtils.js";
 
 // The model-written sections that go to the reader on a live run (PR-41).
@@ -19,6 +20,8 @@ export type CarriedSectionDebug = {
   // The Signal and Supporting Signals only: text removed because it cites an
   // article the issue does not show, with the name it cites. Part of `removed`.
   untraceable?: { text: string; cites: string }[];
+  // The Signal only, when the issue has an Editor's Pick (PR-166).
+  pickAnchor?: PickAnchorDebug;
   // Supporting Signals only: set when the issue shows too few articles for them.
   tooFewArticles?: { shown: number; needed: number };
   // The Watchlist only: items that guess what a publisher will publish next, with
@@ -91,7 +94,7 @@ export function prepareCarriedSections(digest: Digest): CarriedSections {
   };
 }
 
-export type TheWeekDebug = Pick<CarriedSectionDebug, "status" | "originalText" | "removed"> & { foreignWords: string[] };
+export type TheWeekDebug = Pick<CarriedSectionDebug, "status" | "originalText" | "removed" | "pickAnchor"> & { foreignWords: string[] };
 
 // The Week goes to the reader from every provider and has one contract: it is in
 // English. As with the Signal, it is cut before the first sentence that fails.

@@ -129,6 +129,14 @@ const rulesStart = sentPrompt.indexOf("Specificity rules");
 assert.ok(rulesStart >= 0, "Prompt should contain the specificity rules.");
 const rules = sentPrompt.slice(rulesStart, sentPrompt.indexOf("\nPrioritize:", rulesStart));
 
+// PR-166: the model is told which article the issue features, when that is in the input.
+const featuring = buildPrompt(fixtures, new Set(), fixtures[1].url);
+assert.ok(featuring.includes(`This issue features ${JSON.stringify(fixtures[1].title)} (${fixtures[1].source}).`));
+assert.ok(featuring.includes("trend_summary and theSignal are both built on it"));
+assert.ok(featuring.includes("theSignal may name one other article at most"));
+assert.ok(rules.includes("Do not name the same article title more than twice"));
+assert.equal(buildPrompt(fixtures, new Set(), "https://example.com/not-in-the-input"), sentPrompt);
+
 // PR-137: the rule against one article as a trend, with the phrases the check warns about.
 for (const phrase of singleArticleTrendPhrases) assert.ok(rules.includes(`"${phrase}"`), `Prompt should list "${phrase}".`);
 assert.ok(rules.includes("One article is not a trend. When you return fewer than 3 distinct articles"), "Prompt should state the one-article rule.");

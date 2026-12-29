@@ -249,7 +249,7 @@ whole response if any field exceeds it — never write past it and rely on
 truncation to fit; a cut-off field is worse than a shorter one. Count
 characters including spaces and punctuation.
 - trend_summary: a compact market/workflow read. Name the shift and the implication for DS × AI work. Target 700 characters, absolute max 900.
-- theSignal: 1-2 sentences that connect the week’s strongest sources into one thesis. No article-by-article recap. Target 800 characters, absolute max 1000.
+- theSignal: 1-2 sentences that make one thesis. No article-by-article recap. Target 800 characters, absolute max 1000.
 - supportingSignals: three short observations that add nuance: what reinforces the thesis, what genuinely complicates it when the evidence supports tension, and what teams should monitor. Target 150 characters each, absolute max 170.
 - summary: answer "what changed?" and "what is the useful takeaway?" Do not merely describe the article. Target 280 characters, absolute max 600.
 - design_system_angle: explain the exact Design System workflow surface affected. Target 260 characters, absolute max 500.
@@ -274,13 +274,22 @@ Publication checks (text that breaks one of these is not published as written):
 `;
 
 // Ties the three carried sections to this week's input (PR-74). Kept out of the
-// publication checks above: nothing here causes text to be rejected.
-function specificityGuidance(candidates: CandidateResource[]): string {
+// publication checks above: of these, only the watchlist's publisher rule (PR-162)
+// and the featured-article rule (PR-166) cause text to be removed.
+function specificityGuidance(candidates: CandidateResource[], pickUrl?: string): string {
+  const pick = candidates.find(({ url }) => url === pickUrl);
+  // PR-166: the Pick is chosen before the model writes. keepSignalToPick() and
+  // keepWeekToPick() check the result.
+  const pickRule = pick
+    ? `
+- This issue features ${JSON.stringify(pick.title)} (${pick.source}). Return it in "resources". trend_summary and theSignal are both built on it and name it by title or source. theSignal may name one other article at most. Text there that names only other articles is not published.`
+    : "";
   const names = candidates.map(({ title, source }) => `  - ${JSON.stringify(title)} (${source})`).join("\n");
   return `
-Specificity rules (a section that could run unchanged in any other week has failed):
+Specificity rules (a section that could run unchanged in any other week has failed):${pickRule}
 - theSignal: anchor the claim in at least one specific, named thing from the resources you return in "resources": a named tool, release, paper or practice. Refer to it by its title or source as given in the input. Lead with the claim, then let the named thing carry it; do not recap the article.
 - supportingSignals: each item must be traceable to one resource you return in "resources", and must say which one by title or source. Use a different resource for each item. When you return fewer than three, items that share a resource must each make a different claim and quote, after a verb such as "says", the few words of its title, snippet or sourceExcerpts that support it. Never write the same claim again in other words.
+- Do not name the same article title more than twice across trend_summary, theSignal and supportingSignals.
 - nextWeekWatchlist: each item names one concrete, checkable thing: a named project, release, standard or event that appears in the input. Say what a reader would look for to know it happened. Do not invent a release, version, date or event.
 - nextWeekWatchlist: a publisher, a newsletter, an author or "teams" is not such a thing. Never guess what one of them will publish or adopt next. An item that asks whether or when one of them publishes, features, ships or updates something is deleted, and fewer than two items left means no watchlist at all. Write about the tool, project or standard itself. Fails: "Track whether Sidebar publishes deeper integration tutorials on Figma MCP server adoption." Passes: "When the Figma MCP server ships its next update, look for component links in the code it returns."
 - nextWeekWatchlist: open each item differently. The required forward-looking word can sit anywhere in the item, so do not start every item with "Watch whether", "Track if" or "Check when".
@@ -320,7 +329,8 @@ const teaserScores: ReadonlySet<string> = new Set([
 // kept after reading the article. Selection already ignores teaser keywords for
 // them; sending their teaser scores next to "do not select below 4" would tell
 // the model to reject them for the same keywords.
-export function buildPrompt(candidates: CandidateResource[], articleRead: ReadonlySet<string> = new Set()): string {
+// `pickUrl` is the article the issue will feature.
+export function buildPrompt(candidates: CandidateResource[], articleRead: ReadonlySet<string> = new Set(), pickUrl?: string): string {
   const promptCandidates = candidates.map((candidate) =>
     articleRead.has(candidate.url)
       ? Object.fromEntries(Object.entries(candidate).filter(([key]) => !teaserScores.has(key)))
@@ -367,7 +377,7 @@ Never write "As Principal Design System Lead" or "I would".
 
 ${editorialVoiceGuidance}
 ${publicationContractGuidance}
-${specificityGuidance(candidates)}
+${specificityGuidance(candidates, pickUrl)}
 
 Prioritize:
 - AI-assisted Design System workflows
@@ -478,8 +488,6 @@ For each selected resource return:
 }
 
 Rules:
-- Every field has a target and an absolute max length stated in the field writing rubric above. A response that exceeds any field's absolute max is rejected outright, not trimmed — write to the target, never the max.
-- No field may end in "…" or "..." or otherwise trail off. Finish the thought inside the target length instead of running long and cutting it short.
 - Do not invent titles.
 - Do not invent URLs.
 - Use only candidates provided.
@@ -500,9 +508,9 @@ Rules:
 - Never fabricate resources.
 - Everything you claim about an article must be stated in its title, snippet or sourceExcerpts, when it has them. Do not add steps, results, numbers, features or conclusions they do not state. When they say little, write a shorter, more general sentence.${unscoredRule}${excerptRule}
 - Trend summary must be max 120 words and focus only on AI impact on Design Systems, Figma, Storybook, tokens, documentation, governance, QA, or agents.
-- theSignal must be maximum 140 words. It must make one claim about the selected resources, anchored in at least one of them by name, instead of summarizing each article. It must never sound like ChatGPT.
-- supportingSignals must contain exactly 3 short editorial observations, each traceable to one named selected resource. State what that resource implies; do not summarize it.
-- nextWeekWatchlist must contain 2-3 short items, each about one named, checkable thing.
+- theSignal must be maximum 140 words and never sound like ChatGPT.
+- supportingSignals must contain exactly 3 short editorial observations. State what each resource implies; do not summarize it.
+- nextWeekWatchlist must contain 2-3 short items.
 - why_it_matters_to_our_team must be unique for each resource and explain exactly how the resource could influence our team's work with Figma libraries, Storybook, design tokens, documentation, accessibility, QA, the internal Design System Agent, or the internal QA Agent.
 - why_selected must explain the editorial reason this item earned a slot.
 - expected_impact_on_workflow must describe the practical impact on our enterprise workflow.
@@ -1107,7 +1115,8 @@ export type RankAndSummarizeResult = {
 
 export async function rankAndSummarizeWithOpenAI(
   candidates: CandidateResource[],
-  articleRead?: ReadonlySet<string>
+  articleRead?: ReadonlySet<string>,
+  pickUrl?: string
 ): Promise<RankAndSummarizeResult> {
   const apiKey = process.env.OPENAI_API_KEY;
 
@@ -1120,7 +1129,7 @@ export async function rankAndSummarizeWithOpenAI(
   const client = new OpenAI({ apiKey, timeout: llmTimeoutMs(), maxRetries: 1 });
   const response = await client.responses.create({
     model: openAIModel,
-    input: buildPrompt(candidates, articleRead),
+    input: buildPrompt(candidates, articleRead, pickUrl),
     text: {
       format: {
         type: "json_schema",
@@ -1206,7 +1215,8 @@ export async function fetchWithSingleRetry(
 
 export async function rankAndSummarizeWithGemini(
   candidates: CandidateResource[],
-  articleRead?: ReadonlySet<string>
+  articleRead?: ReadonlySet<string>,
+  pickUrl?: string
 ): Promise<RankAndSummarizeResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -1225,7 +1235,7 @@ export async function rankAndSummarizeWithGemini(
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: buildPrompt(candidates, articleRead) }] }],
+        contents: [{ parts: [{ text: buildPrompt(candidates, articleRead, pickUrl) }] }],
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: toGeminiSchema(jsonSchema())
@@ -1375,7 +1385,8 @@ export async function callGroqJson(
 //   1. drop the verified-excerpt text, lowest-ranked resource first;
 //   2. cut snippet / cleanSummary / rawText to 240 characters, lowest-ranked first;
 //   3. pass fewer candidates, from the bottom of the list. The first candidate
-//      (the lead) is never removed and the order is never changed.
+//      (the lead) is never removed and the order is never changed. The article
+//      the issue features leaves only when nothing but the lead would be left.
 // The list arrives in selection order, so the bottom is the lowest-ranked.
 // PR-146: the budget is GROQ_TPM minus GROQ_RANKING_MARGIN. The answer's reserve
 // is not subtracted: Groq's size check counts the prompt, and the answer is paced
@@ -1413,9 +1424,10 @@ export function fitGroqRankingPrompt(
   systemChars: number,
   // PR-147: above this the prompt is refused before sending; between the budget
   // and this it is sent with a note and Groq decides.
-  refuseAboveTokens: number = Math.floor(groqTpm() * groqSoftRefusalFactor)
+  refuseAboveTokens: number = Math.floor(groqTpm() * groqSoftRefusalFactor),
+  pickUrl?: string
 ): { candidates: CandidateResource[]; notes: string[]; estimate: number } {
-  const size = (list: readonly CandidateResource[]) => estimateTokens(systemChars + buildPrompt([...list], articleRead).length);
+  const size = (list: readonly CandidateResource[]) => estimateTokens(systemChars + buildPrompt([...list], articleRead, pickUrl).length);
   const original = size(candidates);
   let list: CandidateResource[] = [...candidates];
   const steps: string[] = [];
@@ -1443,7 +1455,11 @@ export function fitGroqRankingPrompt(
   }
   if (!done() && list.length > 1) {
     const total = list.length;
-    while (list.length > 1 && !done()) list = list.slice(0, -1);
+    while (list.length > 1 && !done()) {
+      const last = list.length - 1;
+      const leaving = list[last].url === pickUrl && last > 1 ? last - 1 : last;
+      list = list.filter((_candidate, index) => index !== leaving);
+    }
     steps.push(`passed ${list.length} of ${total} candidates (the lowest-ranked were left out)`);
   }
   const estimate = size(list);
@@ -1464,7 +1480,8 @@ export async function rankAndSummarizeWithGroq(
   candidates: CandidateResource[],
   articleRead?: ReadonlySet<string>,
   onFormatRefused?: (error: string) => void,
-  onNote?: (note: string) => void
+  onNote?: (note: string) => void,
+  pickUrl?: string
 ): Promise<RankAndSummarizeResult> {
   const apiKey = groqApiKey();
   if (!apiKey) {
@@ -1475,7 +1492,7 @@ export async function rankAndSummarizeWithGroq(
   // shrunk only when Groq's per-minute budget needs it. The answer is still
   // checked against the full candidate list.
   const system = groqSystemMessage();
-  const fitted = fitGroqRankingPrompt(candidates, articleRead, groqRankingBudget(), system.length);
+  const fitted = fitGroqRankingPrompt(candidates, articleRead, groqRankingBudget(), system.length, undefined, pickUrl);
   for (const note of fitted.notes) {
     console.warn(`Groq ranking: ${note}`);
     onNote?.(note);
@@ -1483,7 +1500,7 @@ export async function rankAndSummarizeWithGroq(
   const text = await callGroqJson(
     [
       { role: "system", content: system },
-      { role: "user", content: buildPrompt(fitted.candidates, articleRead) }
+      { role: "user", content: buildPrompt(fitted.candidates, articleRead, pickUrl) }
     ],
     { apiKey, onFormatRefused, onNote, completionReserve: groqRankingReserve() }
   );

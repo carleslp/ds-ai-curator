@@ -211,7 +211,10 @@ assert.equal(trimmed.result.editorialWritingLayer.carriedSections?.theSignal.sta
 assert.equal(trimmed.result.degraded, false);
 // With the article shown, the same Signal is published whole.
 omitted = [];
-assert.ok((await run()).html.includes("The Sparkbox Foundry article shows how teams write them."));
+theSignal = "Brad Frost says component contracts decide whether agents reuse a system. The Sparkbox Foundry article shows how teams write them.";
+const whole = await run();
+assert.ok(whole.html.includes(theSignal), "the Pick and one other article (PR-166)");
+assert.deepEqual(whole.result.editorialWritingLayer.carriedSections?.theSignal.pickAnchor, { pick: bradFrost.title, otherArticles: [sparkbox.title], anchored: true });
 // Nothing left: the section is missing and the run says so. Never a template.
 omitted = [sparkbox.title];
 theSignal = "The Sparkbox Foundry article shows how teams write contracts.";
@@ -273,6 +276,14 @@ assert.deepEqual(unlucky.others, issue.others);
 verdictsInTurn = ["borderline"];
 assert.equal((await run()).result.mode, "candidateFallbackEmptySelection");
 verdictsInTurn = ["keep"];
+
+// --- The Pick is named to the model (PR-166) ---
+
+const featured = (prompt: string) => prompt.match(/This issue features (".*") \((.*)\)\. Return it/)?.[2];
+assert.equal(featured(issue.prompt), issue.pick);
+// GitHub Blog leads that issue and cannot be its Pick, so the next article is named.
+assert.equal(featured(recent.prompt), recent.pick);
+assert.notEqual(recent.ranked[0].source, recent.pick);
 
 report(`2026-12-28 as it was: ${outcome(issue)}`);
 report(`With the GitHub article five days old: ${outcome(recent)}`);
