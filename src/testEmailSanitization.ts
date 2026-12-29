@@ -233,3 +233,11 @@ for (const [value, shown] of [["Designer", "Designers"], ["Frontend DS Engineer"
   assert.ok(text.includes(`Best for: ${shown}\n`), value);
 }
 console.log("Audience line checks passed.");
+
+// PR-169: the footer links are real (PR-165), and no placeholder comes back.
+const footer = renderEmail(preDigest).split("Built for better system thinking")[1];
+for (const [label, href] of [["LinkedIn", "https://www.linkedin.com/in/carlesllavina/"], ["Portfolio", "https://carlesllavina.com/"]]) {
+  assert.match(footer, new RegExp(`<a href="${href.replace(/[.]/g, "\\.")}"[^>]*>${label}</a>`), `${label} must link to ${href}`);
+}
+for (const email of [html, renderEmail(preDigest)]) assert.doesNotMatch(email, /href="#[^"]*placeholder/i);
+console.log("Footer link checks passed.");
