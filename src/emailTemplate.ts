@@ -501,9 +501,9 @@ export function renderEmail(digest: Digest): string {
                 </tr>
                 <tr>
                   <td style="padding:0 40px 32px;text-align:center;font-size:11px;${FONT_BODY}">
-                    <a href="#linkedin-placeholder" style="color:${COLOR_MUTED};text-decoration:underline;">LinkedIn</a>
+                    <a href="https://www.linkedin.com/in/carlesllavina/" style="color:${COLOR_MUTED};text-decoration:underline;">LinkedIn</a>
                     <span style="color:${COLOR_BORDER};">&nbsp;&nbsp;|&nbsp;&nbsp;</span>
-                    <a href="#portfolio-placeholder" style="color:${COLOR_MUTED};text-decoration:underline;">Portfolio</a>
+                    <a href="https://carlesllavina.com/" style="color:${COLOR_MUTED};text-decoration:underline;">Portfolio</a>
                   </td>
                 </tr>
               </table>
