@@ -137,6 +137,10 @@ assert.ok(featuring.includes("theSignal may name one other article at most"));
 assert.ok(rules.includes("Do not name the same article title more than twice"));
 assert.equal(buildPrompt(fixtures, new Set(), "https://example.com/not-in-the-input"), sentPrompt);
 
+// PR-167: the model is not told that the reader's team has agents.
+assert.ok(!sentPrompt.includes("The development team has an internal"));
+assert.match(sentPrompt, /Never presume the reader's tools or team set-up: no "our agents", "our design agent"/);
+
 // PR-137: the rule against one article as a trend, with the phrases the check warns about.
 for (const phrase of singleArticleTrendPhrases) assert.ok(rules.includes(`"${phrase}"`), `Prompt should list "${phrase}".`);
 assert.ok(rules.includes("One article is not a trend. When you return fewer than 3 distinct articles"), "Prompt should state the one-article rule.");
@@ -365,6 +369,25 @@ try {
   assert.deepEqual(spanish.digest.resources.map(({ url, why_it_matters_to_our_team, ignore_risk }) => [url, why_it_matters_to_our_team, ignore_risk]), [[sparkbox.url, "", ""]]);
   assert.deepEqual(spanish.resourceRepairs[0].repairedFields.map(({ field, zodCode }) => [field, zodCode]), [["resources.0.why_it_matters_to_our_team", "not_english"], ["resources.0.ignore_risk", "not_english"]]);
   assert.equal(spanish.resourceDrops[0].reason, "Card text not in English: summary is not in English (veinte).");
+
+  // PR-167: so is a line that claims tools the reader may not have. These are the
+  // lines published on 2026-12-29.
+  const [asks, forces, everywhere] = [
+    "Names the rules to write down so nothing is guessed when our design agent queries specs.",
+    "Forces our frontend agents to build strictly from system tokens.",
+    "Unchecked AI code generation quietly fractures token consistency across all active product repositories."
+  ];
+  for (const [why, risk] of [[asks, everywhere], [forces, everywhere]]) {
+    const presuming = await rankPair(cardFor(sparkbox, { why_it_matters_to_our_team: why, ignore_risk: risk }));
+    assert.deepEqual(presuming.resourceRepairs[0].repairedFields.map(({ field, zodCode, rawValue }) => [field, zodCode, rawValue]), [
+      ["resources.0.why_it_matters_to_our_team", "claims_reader_tooling", why], ["resources.0.ignore_risk", "claims_reader_tooling", risk]
+    ]);
+    const [card] = presuming.digest.resources;
+    const layered = applyEditorialWritingLayer(presuming.digest, buildEditorialContexts({ editorsPick: card, resources: [card] }), null).digest;
+    assert.doesNotMatch(renderEmail(layered), /Why it matters —|If we ignore this —/, "omitted, with no stock text instead");
+  }
+  const conditional = await rankPair(cardFor(sparkbox, { why_it_matters_to_our_team: "Teams that use agents get fewer wrong variants.", ignore_risk: "Our tokens lose their meaning in generated code." }));
+  assert.deepEqual(conditional.resourceRepairs, []);
 
   // Untouched: small title differences, a name the article itself uses, a product
   // that is also a source, and the article that really has this title and URL.

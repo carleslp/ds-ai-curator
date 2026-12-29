@@ -343,7 +343,7 @@ function fallbackImpactFor(resource: Resource): string {
 function fallbackIgnoreRiskFor(resource: Resource): string {
   const areas = workflowAreasFor(resource);
   if (areas.includes("Storybook")) {
-    return "Our internal agents may keep relying on static docs instead of component metadata and examples.";
+    return "Agents may keep relying on static docs instead of component metadata and examples.";
   }
   if (areas.includes("Figma") || areas.includes("Design-to-Code")) {
     return "We may evaluate generated UI without checking whether Figma metadata supports component reuse.";

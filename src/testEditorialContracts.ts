@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createEmergencyFallbackDigest, createEmptySelectionDigest } from "./digestService.js";
-import { machineryTermsIn, singleArticleTrendPhrases, styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
+import { machineryTermsIn, readerToolingClaims, singleArticleTrendPhrases, styleWarningsFor, unsupportedIntensifiers, validateSectionContracts } from "./editorialContracts.js";
 import { buildEditorialBrief } from "./editorialBrief.js";
 import { buildEditorialContexts } from "./editorialContexts.js";
 import type { CandidateSignal } from "./editorialThesis.js";
@@ -299,5 +299,41 @@ assert.ok(mixedResult.sectionContractViolations.includes("theWeek contains words
 const mixedLayer = applyEditorialWritingLayer(mixedDigest, buildEditorialContexts({ editorsPick: mixedDigest.editorsPick, resources: [inSpanish] }), null).editorialWritingLayer;
 assert.deepEqual(mixedLayer.templatedSections, []);
 assert.equal(mixedLayer.finalContractPass, false);
+
+// PR-167: no claim about tools the reader may not have. The first three are from
+// the live issue of 2026-12-29.
+for (const [text, claims] of [
+  ["Fewer gaps when our design agent queries specs.", ["our design agent"]],
+  ["Forces our frontend agents to build strictly from system tokens.", ["our frontend agents"]],
+  ["Drift spreads across all active product repositories.", ["across all active product repositories"]],
+  ["Helps our QA agents catch disconnects.", ["our QA agents"]],
+  ["Our Storybook goes stale. Is our agent ready?", ["Our Storybook"]],
+  ["Our internal Design System Agent guesses.", ["Our internal Design System Agent"]]
+] as const) assert.deepEqual(readerToolingClaims(text), claims, text);
+for (const text of [
+  "What would our internal Design System Agent need before it could act safely?",
+  "Our design system, our tokens and our documentation stay ambiguous.",
+  "It exposes our components to agents.",
+  "Teams that use agents see drift across every repository.",
+  "Brad Frost keeps his agents on system tokens.",
+  "Moves the choices out of our reviewers' heads."
+]) assert.deepEqual(readerToolingClaims(text), [], text);
+const toolingOf = (overrides: Partial<Digest>) => {
+  const { suggestedExperiment, questionsForOurTeam } = validateSectionContracts({ ...mixedDigest, ...overrides }, null).sectionContracts;
+  return [suggestedExperiment.ownershipPresencePass, questionsForOurTeam.ownershipPresencePass];
+};
+const asked = ["Which rule would our agents need?", "Who owns the contract?"];
+assert.deepEqual(toolingOf({ suggestedExperiment: "Because names drift, start with one button.", teamDiscussionQuestions: asked }), [true, true]);
+assert.deepEqual(toolingOf({ suggestedExperiment: "Because our agents guess, start with one button.", teamDiscussionQuestions: asked }), [false, true]);
+// Text written here, for a card the model left a line out of, follows the same rule.
+for (const words of ["Storybook metadata over MCP for agents.", "Figma library work with agents.", "Documentation people read."]) {
+  const card = { ...inSpanish, title: words, summary: words, cleanSummary: words, design_system_angle: words, directDesignSystemEvidence: words, why_it_matters_to_our_team: undefined, ignore_risk: undefined };
+  const enriched = withEditorialSections({ date: "", trend_summary: "", editorsPick: card, resources: [card] }).resources[0];
+  const templated = applyEditorialWritingLayer({ ...mixedDigest, resources: [card] }, buildEditorialContexts({ editorsPick: null, resources: [card] }), null).digest.resources[0];
+  for (const { why_it_matters_to_our_team: why, ignore_risk: risk } of [enriched, templated]) {
+    assert.ok(why && risk);
+    assert.deepEqual(readerToolingClaims(`${why} ${risk}`), []);
+  }
+}
 
 console.log("Editorial contracts test passed.");

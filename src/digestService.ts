@@ -1667,7 +1667,7 @@ export async function getDailyDigest(options: GetDailyDigestOptions = {}): Promi
       // every resource validated on the first try.
       const hadPartialRepair = resourceRepairs.length > 0 || resourceDrops.length > 0;
       const partialRepairReason = hadPartialRepair
-        ? `${resourceRepairs.length} resource(s) had a field that broke the schema, did not match its article or was not in English repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
+        ? `${resourceRepairs.length} resource(s) had a field that broke the schema, did not match its article, was not in English or claimed tools the reader may not have repaired individually; ${resourceDrops.length} resource(s) dropped. See resourceRepairs/resourceDrops.`
         : "";
 
       // A model-written section with nothing publishable left is missing from

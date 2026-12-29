@@ -4,7 +4,7 @@ import { foreignName, sameName, titleBelongsTo } from "./cardIdentity.js";
 import { signalNeeds } from "./carriedSections.js";
 import type { CandidateResource } from "./collectCandidates.js";
 import { withEditorialSections } from "./editorial.js";
-import { bannedTerms, futureLookingWords, maxSignalSentences, singleArticleTrendPhrases, spelledOutAi, trendMinimumArticles, unsupportedIntensifiers } from "./editorialContracts.js";
+import { bannedTerms, futureLookingWords, maxSignalSentences, singleArticleTrendPhrases, readerToolingClaims, spelledOutAi, trendMinimumArticles, unsupportedIntensifiers } from "./editorialContracts.js";
 import { hasEvidenceFormat } from "./editorialSelection.js";
 import type { Digest, WithheldField } from "./emailTemplate.js";
 import { foreignWordsIn } from "./englishText.js";
@@ -362,8 +362,7 @@ A Design System Designer in an enterprise team.
 Team context:
 - Designers work in Figma
 - Developers work in Storybook, Visual Studio Code, React, and React Native
-- The development team has an internal Design System Agent
-- The development team has an internal QA Design System Agent
+- Some teams run a Design System or QA agent; most do not
 - The team maintains components, tokens, documentation, governance, accessibility, and Figma-to-Storybook alignment
 - The team already has a mature enterprise Design System. Do not select beginner Design System education.
 
@@ -511,7 +510,8 @@ Rules:
 - theSignal must be maximum 140 words and never sound like ChatGPT.
 - supportingSignals must contain exactly 3 short editorial observations. State what each resource implies; do not summarize it.
 - nextWeekWatchlist must contain 2-3 short items.
-- why_it_matters_to_our_team must be unique for each resource and explain exactly how the resource could influence our team's work with Figma libraries, Storybook, design tokens, documentation, accessibility, QA, the internal Design System Agent, or the internal QA Agent.
+- why_it_matters_to_our_team must be unique for each resource and explain exactly how the resource could influence our team's work with Figma libraries, Storybook, design tokens, documentation, accessibility or QA.
+- Never presume the reader's tools or team set-up: no "our agents", "our design agent", "our Storybook" or "all our repositories". Write "teams that use agents" or name the work itself. A why_it_matters_to_our_team or ignore_risk that presumes them is removed.
 - why_selected must explain the editorial reason this item earned a slot.
 - expected_impact_on_workflow must describe the practical impact on our enterprise workflow.
 - ignore_risk must be one sentence beginning with a practical consequence of ignoring the topic.
@@ -709,11 +709,12 @@ function modelPositions({ rankedDigest, resourceDrops }: ParsedRankedDigest): nu
   );
 }
 
-const cardTextCodes = ["not_this_article", "names_another_article", "not_english"];
+const cardTextCodes = ["not_this_article", "names_another_article", "not_english", "claims_reader_tooling"];
 
 // A card is about the article its URL names, so title and source come from that
 // candidate, never from the model. Text naming the publisher or author of
-// another article, or not in English, is taken out and left out. A card whose summary goes has
+// another article, or not in English, is taken out and left out. So is a line
+// that claims the reader has a certain tool (PR-167). A card whose summary goes has
 // nothing left to say; `problems` holds the reason, by position, and
 // dropBelowThreshold() drops it.
 function bindToCandidates(
@@ -750,9 +751,10 @@ function bindToCandidates(
       return foreignWords.length > 0 ? { code: "not_english", reason: `is not in English (${foreignWords.join(", ")})` } : undefined;
     };
     const withheldFields = (["why_it_matters_to_our_team", "ignore_risk"] as const).filter((field) => {
-      const found = problemWith(resource[field] ?? "");
-      if (found) record(field, found.code);
-      return Boolean(found);
+      const text = resource[field] ?? "";
+      const code = problemWith(text)?.code ?? (readerToolingClaims(text).length > 0 ? "claims_reader_tooling" : undefined);
+      if (code) record(field, code);
+      return Boolean(code);
     });
 
     const inSummary = problemWith(resource.summary);
@@ -772,7 +774,7 @@ function bindToCandidates(
   const resourceRepairs = [...repairs.values()].sort((a, b) => a.index - b.index);
   const mismatches = resourceRepairs.flatMap(({ repairedFields }) => repairedFields.filter(({ zodCode }) => cardTextCodes.includes(zodCode)));
   if (mismatches.length > 0) {
-    console.warn(`Card text did not match its article: ${JSON.stringify(mismatches)}`);
+    console.warn(`Card text did not match its article or its reader: ${JSON.stringify(mismatches)}`);
   }
   return {
     parsed: { ...parsed, rankedDigest: { ...parsed.rankedDigest, resources: checked.map(({ resource }) => resource) }, resourceRepairs },

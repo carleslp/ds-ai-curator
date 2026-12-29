@@ -436,6 +436,34 @@ export function guessedPublisher(item: string): string | undefined {
   return publisher && !concreteThing.test(rest) ? publisher : undefined;
 }
 
+// Tools and set-ups the briefing cannot know the reader has (PR-167). Narrow on
+// purpose: "our" (or "my"), words from the first list only, then a word from the
+// second. "Our design system", "our tokens" and "our documentation" are what
+// every reader works on, so they stay. So does "our components to agents".
+const setupWords =
+  "internal|own|existing|current|new|custom|shared|enterprise|active|automated|design|system|systems|DS|frontend|front-end|code|coding|review|QA|AI|" +
+  "accessibility|documentation|testing|product|production|component|React|Native|Figma|MCP|CI|team['’]s|teams['’]";
+const readerTools =
+  "agents?|copilots?|assistants?|bots?|storybooks?|figma (?:library|libraries|files?)|repositor(?:y|ies)|repos?|monorepos?|codebases?|" +
+  "linters?|plugins?|tooling|toolchain|MCP servers?|AI tools?";
+const readerToolingPatterns = [
+  new RegExp(`\\b(?:our|my)\\s+(?:(?:${setupWords})\\s+){0,4}(?:${readerTools})\\b`, "gi"),
+  // "across all active product repositories": a count of something unseen.
+  /\b(?:across|in|throughout) (?:all|every|each) (?:(?:of )?our )?(?:(?:active|existing|current|internal|product|production|enterprise)\s+)+(?:repositor(?:y|ies)|repos?|codebases?)\b/gi
+];
+
+// What `value` presupposes about the reader's tools. A question may ask about
+// them ("What would our agent need?"): it claims nothing.
+export function readerToolingClaims(value: string): string[] {
+  return splitSentences(value)
+    .filter((sentence) => !/\?["”’)]?$/.test(sentence.trim()))
+    .flatMap((sentence) => readerToolingPatterns.flatMap((pattern) => sentence.match(pattern) ?? []));
+}
+const noToolingClaim = (value: string): OwnershipCheck => ({
+  label: "Claims no tools the reader may not have",
+  pass: readerToolingClaims(value).length === 0
+});
+
 function isFutureLooking(value: string): boolean {
   return futureLookingPattern.test(value);
 }
@@ -524,7 +552,8 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
       digest.suggestedExperiment,
       [
         { label: "States a reason ('because')", pass: /\bbecause\b/i.test(digest.suggestedExperiment) },
-        { label: "Gives one concrete starting action ('start with')", pass: /\bstart with\b/i.test(digest.suggestedExperiment) }
+        { label: "Gives one concrete starting action ('start with')", pass: /\bstart with\b/i.test(digest.suggestedExperiment) },
+        noToolingClaim(digest.suggestedExperiment)
       ],
       ["Owns localized stakes and exactly one practical action."],
       names
@@ -533,7 +562,8 @@ export function validateSectionContracts(digest: Digest, leadSignal: CandidateSi
       questionsText(digest.teamDiscussionQuestions),
       [
         { label: "Two or three questions", pass: digest.teamDiscussionQuestions.length >= 2 && digest.teamDiscussionQuestions.length <= 3 },
-        { label: "Every item ends with a question mark", pass: digest.teamDiscussionQuestions.every((question) => question.trim().endsWith("?")) }
+        { label: "Every item ends with a question mark", pass: digest.teamDiscussionQuestions.every((question) => question.trim().endsWith("?")) },
+        noToolingClaim(questionsText(digest.teamDiscussionQuestions))
       ],
       ["Keeps unresolved team debate separate from action."],
       names

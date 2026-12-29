@@ -264,7 +264,7 @@ function ignoreRisk(resource: Resource, areas: string[]): string {
   const text = resourceText(resource);
 
   if (text.includes("storybook") && (text.includes("mcp") || text.includes("agent"))) {
-    return "Our Design System Agent may continue relying on static documentation instead of reading component metadata, examples, and states directly.";
+    return "Agents may continue relying on static documentation instead of reading component metadata, examples, and states directly.";
   }
 
   if (text.includes("design-to-code") || text.includes("design to code") || text.includes("code generation")) {
@@ -276,7 +276,7 @@ function ignoreRisk(resource: Resource, areas: string[]): string {
   }
 
   if (text.includes("figma") && (text.includes("mcp") || text.includes("agent") || text.includes("library"))) {
-    return "Our Figma libraries may remain useful to humans but under-specified for agents that need component intent, variants, and constraints.";
+    return "Figma libraries may remain useful to humans but under-specified for agents that need component intent, variants, and constraints.";
   }
 
   if (text.includes("accessibility") || text.includes("qa") || text.includes("test")) {
