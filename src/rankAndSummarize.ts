@@ -256,7 +256,7 @@ characters including spaces and punctuation.
 - why_it_matters_to_our_team: answer "why should we care on Monday morning?" with a practical team consequence. This field renders in a small fixed-height box with no room to overflow — target 110 characters, absolute max 185. Going over the max is rejected, not trimmed to fit, so stay well under it.
 - why_selected: state the editorial judgment in reader-facing language, not ranking mechanics. Target 160 characters, absolute max 350.
 - expected_impact_on_workflow: name the behavior, artifact, or review habit likely to change. Name ONE specific change, not a list of examples. Target 180 characters, absolute max 350.
-- who_should_read: a slash-separated combination drawn from Designer, Frontend DS Engineer, AI Engineer, DesignOps. Target 30 characters, absolute max 100.
+- who_should_read: the one audience that gains most, in plain words ("Designers who maintain tokens"). Never a list of roles. Target 30 characters, absolute max 100.
 - estimated_reading_time: Target 5 characters, absolute max 20.
 - ignore_risk: begin with the consequence of ignoring the topic, then explain the operational cost. Name ONE specific consequence, not a list. Do not write open-ended enumerations like "leading to X, Y, and Z" — naming a growing list is what causes a field to run long and trail off unfinished. Pick the single most important consequence, state it, and stop. This field renders in a small fixed-height box with no room to overflow — target 50 characters, absolute max 130. Going over the max is rejected, not trimmed to fit, so stay well under it.
 - directDesignSystemEvidence: Target 300 characters, absolute max 700.
@@ -476,7 +476,7 @@ For each selected resource return:
   "why_it_matters_to_our_team": "",
   "why_selected": "",
   "expected_impact_on_workflow": "",
-  "who_should_read": "Designer | Frontend DS Engineer | AI Engineer | DesignOps or a slash-separated combination",
+  "who_should_read": "",
   "estimated_reading_time": "3 min",
   "ignore_risk": "",
   "impact_score": 1-5,

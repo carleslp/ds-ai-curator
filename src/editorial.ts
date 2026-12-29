@@ -151,7 +151,8 @@ function audienceFor(resource: Resource, areas: string[]): string {
     readers.add("AI Engineer");
   }
   if (areas.includes("Documentation") || areas.includes("Governance") || areas.includes("Azure DevOps")) readers.add("DesignOps");
-  return Array.from(readers).join(" / ") || "Designer / Frontend DS Engineer";
+  // More than one reader is no answer to "best for", and the line is left out.
+  return readers.size === 1 ? [...readers][0] : "";
 }
 
 function readingTime(resource: Resource): string {

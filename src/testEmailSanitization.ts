@@ -213,3 +213,23 @@ const plain = buildPlainText(preDigest);
 assert.match(plain, /THE SIGNAL\n/);
 assert.doesNotMatch(plain, /<[a-z]|&[a-z]+;|Invalid Date|undefined/i, "Plain text must be clean.");
 console.log("Preheader and plain-text checks passed.");
+
+// PR-168: "Best for" names one audience in plain words, or the line is left out.
+// The first value was published on 2026-12-29.
+const pickFor = (who_should_read?: string) => {
+  const pick = { title: "Contracts", url: "https://example.com/contracts", source: "Example", type: "Article", summary: "Figma components and Storybook docs for agents.", who_should_read };
+  const digest = withEditorialSections({ date: "2026-12-29", trend_summary: "", editorsPick: pick, resources: [] });
+  return [renderEmail(digest), buildPlainText(digest)];
+};
+for (const joined of ["Designer / DesignOps", "Designer/Frontend DS Engineer", "Designer, DesignOps", "Designer | AI Engineer", "Designer and DesignOps", "Internal QA Agent", undefined]) {
+  for (const output of pickFor(joined)) {
+    assert.match(output, /Reading time/, "the other lines stay");
+    assert.doesNotMatch(output, /Best for|DesignOps|DS Engineer/, String(joined));
+  }
+}
+for (const [value, shown] of [["Designer", "Designers"], ["Frontend DS Engineer", "Engineers who build the design system"], ["Designers who maintain tokens", "Designers who maintain tokens"]]) {
+  const [email, text] = pickFor(value);
+  assert.ok(email.includes("Best for:</span>") && email.includes(`>${shown}</span>`), value);
+  assert.ok(text.includes(`Best for: ${shown}\n`), value);
+}
+console.log("Audience line checks passed.");

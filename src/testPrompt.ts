@@ -141,6 +141,10 @@ assert.equal(buildPrompt(fixtures, new Set(), "https://example.com/not-in-the-in
 assert.ok(!sentPrompt.includes("The development team has an internal"));
 assert.match(sentPrompt, /Never presume the reader's tools or team set-up: no "our agents", "our design agent"/);
 
+// PR-168: one audience, not a joined list of roles.
+assert.match(sentPrompt, /who_should_read: the one audience that gains most, in plain words .*Never a list of roles\./);
+assert.ok(!sentPrompt.includes("slash-separated"));
+
 // PR-137: the rule against one article as a trend, with the phrases the check warns about.
 for (const phrase of singleArticleTrendPhrases) assert.ok(rules.includes(`"${phrase}"`), `Prompt should list "${phrase}".`);
 assert.ok(rules.includes("One article is not a trend. When you return fewer than 3 distinct articles"), "Prompt should state the one-article rule.");

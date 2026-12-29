@@ -32,6 +32,26 @@ export function buildPreheader(digest: Pick<Digest, "theSignal" | "executiveBrie
   return machineryTermsIn(preheader).length > 0 ? "" : preheader;
 }
 
+const roleNames = new Map([
+  ["designer", "Designers"],
+  ["frontend ds engineer", "Engineers who build the design system"],
+  ["ai engineer", "Engineers who build AI tools"],
+  ["designops", "Design operations leads"]
+]);
+
+// "Best for" names one audience in plain words (PR-168). "Designer / DesignOps"
+// is a list of internal role labels: the line is left out, because picking one
+// of them would be a guess. So is a label that is not a reader ("Internal QA Agent").
+export function audienceLine(value: string | undefined): string {
+  const text = cleanText(value ?? "");
+  const known = roleNames.get(text.toLowerCase());
+  if (known) return known;
+  const parts = text.split(/\s*[/|,;+&]\s*|\s+(?:and|or)\s+/i).map((part) => part.toLowerCase());
+  const labels = parts.filter((part) => roleNames.has(part)).length;
+  if (/[/|;]/.test(text) || labels > 0 || /^internal\b.*\bagent$/i.test(text) || machineryTermsIn(text).length > 0) return "";
+  return text;
+}
+
 function section(title: string, lines: string[]): string {
   const body = lines.map((line) => line.trim()).filter(Boolean);
   return body.length === 0 ? "" : [title.toUpperCase(), ...body].join("\n");
@@ -54,7 +74,7 @@ function cardLines(card: NonNullable<Digest["editorsPick"]>, detailed: boolean):
     const rows: Array<[string, string | undefined]> = [
       ["Why it counts", card.why_selected],
       ["What changes for us", card.expected_impact_on_workflow],
-      ["Best for", card.who_should_read],
+      ["Best for", audienceLine(card.who_should_read)],
       ["Reading time", card.estimated_reading_time]
     ];
     for (const [label, value] of rows) if (value) lines.push(`${label}: ${cleanText(value)}`);

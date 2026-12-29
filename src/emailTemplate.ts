@@ -1,4 +1,4 @@
-import { buildPreheader } from "./emailText.js";
+import { audienceLine, buildPreheader } from "./emailText.js";
 import { cleanText, formatDisplayDate, truncateText } from "./textUtils.js";
 
 export { formatDisplayDate };
@@ -206,7 +206,7 @@ function renderEditorsPick(editorsPick: Resource | null): string {
   const detailRows = [
     ["Why it counts", editorsPick.why_selected],
     ["What changes for us", editorsPick.expected_impact_on_workflow],
-    ["Best for", editorsPick.who_should_read],
+    ["Best for", audienceLine(editorsPick.who_should_read)],
     ["Reading time", editorsPick.estimated_reading_time]
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
 
